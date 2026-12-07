@@ -1,1 +1,223 @@
-1. 
+Historias del perfil Recepcionista 
+1. Consultar médicos disponibles por especialidad (Alta) 
+Como recepcionista, quiero obtener el listado de médicos disponibles filtrado por especialidad, para ofrecer al paciente opciones de cita reales. 
+Criterios de aceptación: 
+1.	Dado que selecciono una especialidad del catálogo, cuando consulto, entonces el sistema muestra solo los médicos activos que ejercen esa especialidad, con su consultorio y sus bloques de horario. 
+2.	Dado que un médico no tiene horario libre en la fecha elegida, cuando consulto, entonces no aparece como disponible para esa fecha. 
+3.	Dado que no hay médicos disponibles, cuando consulto, entonces el sistema muestra el mensaje «Sin médicos disponibles» y no un listado vacío sin explicación. 
+
+2. Consultar el costo de una consulta según su tipo (Alta) 
+Como recepcionista, quiero consultar el costo vigente de cada tipo de consulta (general, especializada, odontológica y de urgencias), para informar el valor al paciente antes de agendar. 
+Criterios de aceptación: 
+1.	Dado que elijo un tipo de consulta, cuando consulto, entonces el sistema muestra el costo actual definido por el administrador. 
+2.	Dado que el administrador modificó el costo, cuando consulto de nuevo, entonces veo el valor nuevo y no el anterior. 
+
+3. Consultar descuentos aplicables a convenios (Media) 
+Como recepcionista, quiero consultar los descuentos y beneficios de un convenio empresarial, para informar al paciente cuánto pagará. 
+Criterios de aceptación: 
+1.	Dado que selecciono un convenio vigente, cuando consulto, entonces el sistema muestra el porcentaje de descuento y sus beneficios. 
+2.	Dado que el convenio está vencido (fecha de fin pasada), cuando consulto, entonces el sistema lo marca como no vigente y no ofrece descuento. 
+
+4. Registrar y buscar pacientes (Alta) 
+Como recepcionista, quiero registrar un paciente con sus datos personales y su categoría (afiliado, particular o convenio), y buscarlo por número de documento, para tener su información lista al agendar. 
+Criterios de aceptación: 
+1.	Dado que registro un paciente nuevo, cuando guardo, entonces el sistema exige tipo y número de documento, nombre completo, fecha de nacimiento y categoría, y no permite dos pacientes con el mismo documento. 
+2.	Dado que la categoría es afiliado, cuando guardo, entonces el sistema exige aseguradora, número de afiliación, régimen y tipo de afiliación. Si es convenio, exige el convenio y el código de empleado. 
+3.	Dado que un paciente tiene varios teléfonos, cuando los registro, entonces el sistema guarda todos. 
+4.	Dado que ingreso un número de documento existente, cuando busco, entonces el sistema muestra los datos del paciente, y la edad se calcula a partir de la fecha de nacimiento. 
+
+5. Calcular el costo total de una consulta (Alta) 
+Como recepcionista, quiero calcular el costo total de una consulta indicando el número de identificación del paciente y el tipo de servicio, para informar el valor exacto que pagará. 
+Criterios de aceptación: 
+1.	Dado un paciente particular, cuando calculo, entonces el total es el costo del tipo de consulta sin descuento. 
+
+
+1.	Dado un paciente de convenio, cuando calculo, entonces el sistema aplica el descuento vigente del convenio y muestra costo base, descuento y total. 
+2.	Dado un paciente afiliado, cuando calculo, entonces el sistema aplica el valor de copago (valorCopago) y el porcentaje de cobertura (porcentajeCobertura) definidos para su afiliación. 
+3.	Dado un documento inexistente, cuando calculo, entonces el sistema informa que el paciente no está registrado. 
+
+6. Agendar una cita médica (Alta) 
+Como recepcionista, quiero agendar una cita indicando el médico, el paciente, el tipo de consulta, la fecha y la hora, para reservar la atención del paciente. 
+Criterios de aceptación: 
+1.	Dado que el médico tiene el bloque libre, cuando agendo, entonces la cita queda en estado «programada» con fecha, hora y canal de agendamiento. 
+2.	Dado que el médico ya tiene una cita en ese horario, cuando intento agendar, entonces el sistema la rechaza e indica la causa. 
+3.	Dado que la hora está fuera del horario del médico, cuando intento agendar, entonces el sistema la rechaza. 
+4.	Dado que el paciente ya tiene una cita a la misma hora, cuando intento agendar, entonces el sistema advierte el cruce. 
+
+7. Registrar la llegada del paciente (Alta) 
+Como recepcionista, quiero registrar la llegada del paciente a su cita, para verificar la reserva y dejar la consulta en curso. 
+Criterios de aceptación: 
+1.	Dado que existe una cita programada para hoy, cuando registro la llegada, entonces el sistema guarda la hora de llegada y cambia el estado a «en curso». 
+2.	Dado que la cita está cancelada o es de otra fecha, cuando intento registrar la llegada, entonces el sistema no cambia el estado y muestra el motivo. 
+3.	Dado que ya se registró la llegada, cuando intento registrarla otra vez, entonces el sistema lo impide. 
+
+8. Atender a un paciente sin cita previa (Alta) 
+Como recepcionista, quiero atender a un paciente sin cita verificando la disponibilidad de médicos y asignándole un turno, para no dejarlo sin atención cuando hay capacidad. 
+Criterios de aceptación: 
+1.	Dado que hay un médico disponible, cuando registro la atención sin cita, entonces el sistema asigna un número de turno consecutivo y registra la atención como «en curso» o en espera, según el caso. 
+2.	Dado que ningún médico está disponible, cuando registro la atención sin cita, entonces el sistema informa que no hay disponibilidad y no asigna turno. 
+3.	Dado que la consulta es de urgencias, cuando asigno el turno, entonces el sistema permite marcar una prioridad que adelanta al paciente en la cola. 
+
+9. Cancelar o reprogramar una cita (Alta) 
+Como recepcionista, quiero cancelar o reprogramar una cita registrando el motivo, para liberar el horario y mantener trazabilidad de las cancelaciones. 
+Criterios de aceptación: 
+1.	Dado que una cita está programada, cuando la cancelo, entonces el estado pasa a «cancelada» y se guarda el motivo de cancelación (obligatorio). 
+2.	Dado que una cita se cancela, entonces el horario del médico queda libre. 
+3.	Dado que una cita está finalizada o en curso, cuando intento cancelarla, entonces el sistema lo impide. 
+4.	Dado que reprogramo, cuando elijo otro bloque libre, entonces la cita conserva su identificador y actualiza fecha y hora. 
+
+10. Consultar las citas de un paciente (Media) 
+Como recepcionista, quiero ver las citas pasadas y futuras de un paciente, para responderle sobre su historial de agenda. 
+Criterios de aceptación: 
+1.	Dado un paciente, cuando consulto, entonces veo sus citas con fecha, hora, médico, tipo de consulta y estado. 
+2.	Dado que filtro por estado o por rango de fechas, cuando consulto, entonces el listado respeta el filtro. 
+
+11. Cargar servicios adicionales a la cuenta del paciente (Alta) 
+Como recepcionista, quiero cargar a la cuenta del paciente servicios adicionales (laboratorio, rayos X, fisioterapia, vacunación, etc.) con fecha y hora, para que se incluyan en su factura. 
+Criterios de aceptación: 
+1.	Dado que la atención está en curso, cuando cargo un servicio, entonces el sistema registra fecha y hora del cargo, cantidad, valor unitario y valor total. 
+
+
+1.	Dado que el servicio es del catálogo, cuando lo cargo, entonces el valor unitario se toma de la tarifa vigente. 
+2.	Dado que la atención ya está finalizada y facturada, cuando intento cargar un servicio, entonces el sistema lo impide. 
+
+12. Generar la factura al finalizar la consulta (Alta) 
+Como recepcionista, quiero generar la factura al finalizar la consulta o el tratamiento, para cobrar la consulta y los servicios adicionales recibidos. 
+Criterios de aceptación: 
+1.	Dado que finalizo una atención, cuando genero la factura, entonces el sistema pasa la cita a «finalizada» y calcula valor de consulta, descuento, total de servicios y valor total. 
+2.	Dado que la atención tiene servicios cargados, cuando se factura, entonces todos aparecen en la factura. 
+3.	Dado que la atención ya tiene factura, cuando intento generar otra, entonces el sistema lo impide. 
+4.	Dado que se genera la factura, entonces queda con número único, fecha y hora de emisión. 
+
+13. Registrar el pago de una factura (Alta) 
+Como recepcionista, quiero registrar el pago de una factura indicando medio de pago y valor, para dejar la cuenta del paciente saldada. 
+Criterios de aceptación: 
+1.	Dado que el valor pagado cubre el total, cuando registro el pago, entonces la factura pasa a «pagada». 
+2.	Dado que el valor pagado es menor al total, cuando registro el pago, entonces la factura queda «parcial» y se calcula el saldo pendiente. 
+3.	Dado que registro el pago, entonces se guardan fecha, hora, medio de pago (catálogo) y referencia cuando aplique. 
+
+14. Registrar la deuda de un paciente que se retira sin pagar (Alta) 
+Como recepcionista, quiero registrar la deuda cuando el paciente se retira sin cancelar la factura, para llevar control del saldo que debe. 
+Criterios de aceptación: 
+1.	Dado que una factura tiene saldo pendiente, cuando registro la deuda, entonces el sistema guarda monto inicial, saldo pendiente, fecha de registro y fecha de vencimiento, con estado «vigente». 
+
+
+1.	Dado que el paciente abona después, cuando registro el pago, entonces el saldo pendiente disminuye y, al llegar a cero, la deuda pasa a «saldada». 
+2.	Dado que la deuda supera la fecha de vencimiento, entonces el sistema la muestra como «vencida». 
+
+15. Registrar un codeudor para una deuda (Media) 
+Como recepcionista, quiero asociar un codeudor (otro paciente registrado) a la deuda de un paciente, para respaldar el pago. 
+Criterios de aceptación: 
+1.	Dado una deuda vigente, cuando asocio un codeudor, entonces el sistema verifica que sea un paciente registrado y distinto del deudor. 
+2.	Dado que un paciente ya figura como codeudor de otra deuda, cuando lo asocio a una nueva, entonces el sistema lo permite y muestra todas sus codeudorías. 
+3.	Dado que no existe deuda, cuando intento asociar un codeudor, entonces el sistema lo impide. 
+
+Historias del perfil Administrador 
+16. Modificar el costo de las consultas (Alta) 
+Como administrador, quiero modificar el costo de cada tipo de consulta, para mantener las tarifas actualizadas. 
+Criterios de aceptación: 
+1.	Dado un tipo de consulta, cuando cambio su costo a un valor mayor que cero, entonces el nuevo valor aplica a las citas nuevas y queda registrado el administrativo que fijó la tarifa (relación fijaTarifa). 
+2.	Dado que las facturas ya emitidas existen, cuando cambio el costo, entonces esas facturas conservan el valor con el que se emitieron. 
+3.	Dado que ingreso un valor negativo o vacío, cuando intento guardar, entonces el sistema rechaza el cambio. 
+4.	Dado que un recepcionista intenta esta operación, entonces el sistema no se la permite. 
+
+17. Definir descuentos y beneficios de convenios (Alta) 
+Como administrador, quiero definir el porcentaje de descuento, los beneficios y la vigencia de cada convenio empresarial (porcentajeDescuento, beneficios, fechaInicio, fechaFin, nitEmpresa y razonSocialEmpresa), para que se apliquen automáticamente a los pacientes de ese convenio. 
+Criterios de aceptación: 
+1.	Dado un convenio, cuando defino un descuento entre 0 y 100 y las fechas de inicio y fin, entonces el sistema lo guarda, lo aplica en el cálculo de costos y asocia el convenio al administrativo que lo gestiona (relación gestiona). 
+2.	Dado que la fecha de fin es anterior a la de inicio, cuando intento guardar, entonces el sistema lo rechaza. 
+3.	Dado que el convenio vence, entonces el campo «vigente» se calcula en falso y el descuento deja de aplicarse. 
+
+18. Gestionar el catálogo de especialidades (Alta) 
+Como administrador, quiero crear, editar y desactivar especialidades médicas, para estandarizar los datos de los médicos. 
+Criterios de aceptación: 
+1.	Dado que creo una especialidad, cuando guardo, entonces el nombre debe ser único. 
+2.	Dado que una especialidad tiene médicos asociados, cuando intento eliminarla, entonces el sistema solo permite desactivarla. 
+3.	Dado que una especialidad está inactiva, entonces no aparece al asignar médicos nuevos. 
+
+19. Gestionar catálogos de aseguradoras, convenios y medios de pago (Media) 
+Como administrador, quiero administrar los catálogos de aseguradoras, convenios, medios de pago y estados, para evitar datos libres y mantener la información consistente. 
+Criterios de aceptación: 
+1.	Dado un catálogo, cuando creo un registro, entonces el sistema valida los campos obligatorios (por ejemplo NIT único y razón social en aseguradoras, con su porcentaje de cobertura y teléfono de contacto). 
+2.	Dado que un registro del catálogo está en uso, cuando intento eliminarlo, entonces el sistema lo impide y ofrece desactivarlo. 
+3.	Dado que desactivo un registro, entonces deja de ofrecerse en los formularios, pero se conserva en los datos históricos. 
+
+20. Gestionar servicios adicionales, categorías y tarifas (Alta) 
+Como administrador, quiero crear y mantener los servicios adicionales con su categoría y tarifa, para que el recepcionista los cargue a las cuentas. 
+Criterios de aceptación: 
+1.	Dado que creo un servicio, cuando guardo, entonces exige nombre, categoría (laboratorio, rayos X, fisioterapia, vacunación u otra) y tarifa mayor que cero. 
+2.	Dado que cambio la tarifa de un servicio, entonces solo afecta los cargos futuros. 
+
+
+1.	Dado que un servicio tiene cargos registrados, cuando intento eliminarlo, entonces el sistema solo permite desactivarlo. 
+
+21. Gestionar el personal y la supervisión (Media) 
+Como administrador, quiero registrar al personal (médicos y administrativos), asignarle un supervisor y, en el caso de los médicos, sus especialidades, para reflejar la estructura del centro. 
+Criterios de aceptación: 
+1.	Dado un nuevo empleado, cuando lo registro, entonces el sistema exige tipo y número de documento (único), su tipo (médico o administrativo) y los datos propios de ese tipo (registro médico, consultorio, nivel de acceso, según corresponda). 
+2.	Dado que asigno un supervisor, cuando guardo, entonces el supervisor debe ser otro empleado y el sistema impide que alguien se supervise a sí mismo. 
+3.	Dado que registro un médico, cuando le asigno especialidades, entonces puede tener una o varias. 
+4.	Dado que calculo la antigüedad, entonces se obtiene a partir de la fecha de ingreso. 
+
+22. Gestionar los horarios de los médicos (Alta) 
+Como administrador, quiero definir los bloques de horario semanales de cada médico, para que el sistema sepa cuándo está disponible. 
+Criterios de aceptación: 
+1.	Dado un médico, cuando defino un bloque con día de la semana, hora de inicio y hora de fin, entonces el sistema valida que el inicio sea anterior al fin. 
+2.	Dado que dos bloques del mismo médico se solapan, cuando intento guardar, entonces el sistema lo rechaza. 
+3.	Dado que elimino un bloque con citas programadas, cuando confirmo, entonces el sistema avisa de las citas afectadas antes de aplicar el cambio. 
+
+23. Gestionar usuarios y roles de acceso (Media) 
+Como administrador, quiero crear usuarios y asignarles el rol de recepcionista, administrador o dirección, para controlar quién puede hacer cada operación. 
+Criterios de aceptación: 
+1.	Dado que creo un usuario, cuando guardo, entonces queda asociado a un empleado y a un único rol, y la contraseña se almacena cifrada. 
+2.	Dado que un usuario ingresa, entonces solo ve las opciones de su rol. 
+3.	Dado que desactivo un usuario, cuando intenta iniciar sesión, entonces el acceso es denegado. 
+
+Historias del perfil Dirección 
+24. Listado de servicios y especialidades (Media) 
+Como miembro de la dirección, quiero un listado detallado de los servicios y las especialidades disponibles, para conocer la oferta del centro médico. 
+Criterios de aceptación: 
+1.	Dado que abro el informe, entonces veo cada servicio con su categoría y tarifa, y cada especialidad con el número de médicos que la ejercen. 
+2.	Dado que filtro por categoría o por estado, entonces el listado se ajusta al filtro. 
+
+25. Informe de citas agendadas por paciente (Media) 
+Como miembro de la dirección, quiero un informe de las citas agendadas por un paciente específico, para revisar su historial de atención. 
+Criterios de aceptación: 
+1.	Dado que indico el documento del paciente y un rango de fechas, entonces el informe lista sus citas con fecha, hora, médico, tipo de consulta y estado. 
+2.	Dado que el paciente no tiene citas en el rango, entonces el informe lo indica con un mensaje claro. 
+
+26. Consolidado mensual de ingresos por servicios adicionales (Alta) 
+Como miembro de la dirección, quiero un consolidado mensual de ingresos por servicios adicionales, para medir cuánto aportan al negocio. 
+Criterios de aceptación: 
+1.	Dado que elijo un año, entonces el informe muestra por mes y por categoría de servicio la cantidad de cargos y el valor total. 
+2.	Dado que un servicio fue cargado pero la factura no se ha pagado, entonces el informe lo diferencia de lo efectivamente recaudado. 
+3.	Dado que no hay cargos en un mes, entonces ese mes aparece con valor cero. 
+
+27. Porcentaje de ocupación de los médicos (Alta) 
+Como miembro de la dirección, quiero ver el porcentaje de ocupación de cada médico en un periodo, para evaluar el uso de la capacidad instalada. 
+Criterios de aceptación: 
+1.	Dado un periodo, cuando genero el informe, entonces la ocupación es el tiempo atendido dividido entre las horas de los bloques de horario del médico, expresada en porcentaje. 
+2.	Dado que filtro por especialidad, entonces el informe muestra solo esos médicos. 
+
+
+1.	Dado que un médico no tuvo bloques en el periodo, entonces aparece como «sin horario» y no con división por cero. 
+
+28. Servicios más solicitados (Media) 
+Como miembro de la dirección, quiero ver los servicios más solicitados, para decidir sobre la capacidad y la oferta. 
+Criterios de aceptación: 
+1.	Dado un periodo, entonces el informe ordena los servicios de mayor a menor número de cargos. 
+2.	Dado que indico un número N, entonces el informe muestra solo los N primeros. 
+
+29. Tasa de cancelación de citas (Alta) 
+Como miembro de la dirección, quiero conocer la tasa de cancelación de citas, para detectar problemas en la agenda y reducir horarios perdidos. 
+Criterios de aceptación: 
+1.	Dado un periodo, entonces la tasa es citas canceladas dividido entre citas agendadas, en porcentaje. 
+2.	Dado que agrupo por médico, especialidad o tipo de consulta, entonces el informe muestra la tasa de cada grupo. 
+3.	Dado que muestro los motivos, entonces el informe cuenta las cancelaciones por motivo. 
+
+30. Informe de deudas pendientes (Baja) 
+Como miembro de la dirección, quiero un informe de las deudas pendientes y vencidas, para hacer seguimiento a la cartera. 
+Criterios de aceptación: 
+1.	Dado que abro el informe, entonces veo por paciente el saldo pendiente, la fecha de vencimiento, su estado y los codeudores si los hay. 
+2.	Dado que filtro por estado vencida, entonces solo aparecen las deudas con fecha de vencimiento anterior a hoy. 
+
