@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block content %}
+<h3 class="mb-3">Catálogos del Sistema (H19)</h3>
+
+<h5>Aseguradoras</h5>
+<form method="post" class="card card-body mb-3">
+  <input type="hidden" name="entidad" value="aseguradora">
+  <input type="hidden" name="accion" value="crear">
+  <div class="row g-2">
+    <div class="col-md-2"><input name="nit" class="form-control" placeholder="NIT único" required></div>
+    <div class="col-md-3"><input name="razon_social" class="form-control" placeholder="Razón social" required></div>
+    <div class="col-md-2"><input type="number" step="0.01" min="0" max="100" name="porcentaje_cobertura" class="form-control" placeholder="% Cobertura" required></div>
+    <div class="col-md-2"><input type="number" step="0.01" min="0" name="valor_copago" class="form-control" placeholder="Copago" required></div>
+    <div class="col-md-2"><input name="telefonos" class="form-control" placeholder="Teléfonos (coma)" required></div>
+    <div class="col-md-1"><button class="btn btn-success w-100">Crear</button></div>
+  </div>
+</form>
+<table class="table table-sm table-bordered bg-white mb-4">
+  <thead><tr><th>NIT</th><th>Razón Social</th><th>Cobertura</th><th>Copago</th><th>Teléfonos</th><th>Estado</th><th>Acciones</th></tr></thead>
+  <tbody>
+    {% for a in aseguradoras %}
+    <tr>
+      <td>{{ a.nit }}</td><td>{{ a.razon_social }}</td><td>{{ a.porcentaje_cobertura }}%</td>
+      <td>${{ "{:,.2f}".format(a.valor_copago) }}</td><td>{{ a.telefonos }}</td><td>{{ a.estado }}</td>
+      <td>
+        <form method="post" class="d-inline">
+          <input type="hidden" name="entidad" value="aseguradora"><input type="hidden" name="accion" value="estado">
+          <input type="hidden" name="id" value="{{ a.id_aseguradora }}">
+          <input type="hidden" name="nuevo_estado" value="{{ 'inactivo' if a.estado == 'activo' else 'activo' }}">
+          <button class="btn btn-sm btn-outline-warning">{{ 'Desactivar' if a.estado == 'activo' else 'Activar' }}</button>
+        </form>
+        <form method="post" class="d-inline">
+          <input type="hidden" name="entidad" value="aseguradora"><input type="hidden" name="accion" value="eliminar">
+          <input type="hidden" name="id" value="{{ a.id_aseguradora }}">
+          <button class="btn btn-sm btn-outline-danger">Eliminar</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<div class="row">
+  <div class="col-md-6">
+    <h5>Medios de Pago</h5>
+    <form method="post" class="d-flex gap-2 mb-2">
+      <input type="hidden" name="entidad" value="medio_pago"><input type="hidden" name="accion" value="crear">
+      <input name="nombre" class="form-control form-control-sm" placeholder="Nombre" required>
+      <input name="descripcion" class="form-control form-control-sm" placeholder="Descripción">
+      <button class="btn btn-sm btn-success">Crear</button>
+    </form>
+    <table class="table table-sm table-bordered bg-white">
+      {% for m in medios_pago %}
+      <tr>
+        <td>{{ m.nombre }} <small class="text-muted">({{ m.estado }})</small></td>
+        <td class="text-end">
+          <form method="post" class="d-inline">
+            <input type="hidden" name="entidad" value="medio_pago"><input type="hidden" name="accion" value="estado">
+            <input type="hidden" name="id" value="{{ m.id_medio_pago }}">
+            <input type="hidden" name="nuevo_estado" value="{{ 'inactivo' if m.estado == 'activo' else 'activo' }}">
+            <button class="btn btn-sm btn-outline-warning">{{ 'Desactivar' if m.estado == 'activo' else 'Activar' }}</button>
+          </form>
+          <form method="post" class="d-inline">
+            <input type="hidden" name="entidad" value="medio_pago"><input type="hidden" name="accion" value="eliminar">
+            <input type="hidden" name="id" value="{{ m.id_medio_pago }}">
+            <button class="btn btn-sm btn-outline-danger">Eliminar</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+
+  <div class="col-md-6">
+    <h5>Estados de Atención</h5>
+    <form method="post" class="d-flex gap-2 mb-2">
+      <input type="hidden" name="entidad" value="estado_atencion"><input type="hidden" name="accion" value="crear">
+      <input name="nombre" class="form-control form-control-sm" placeholder="Nombre" required>
+      <input name="descripcion" class="form-control form-control-sm" placeholder="Descripción">
+      <button class="btn btn-sm btn-success">Crear</button>
+    </form>
+    <table class="table table-sm table-bordered bg-white">
+      {% for e in estados %}
+      <tr>
+        <td>{{ e.nombre }} <small class="text-muted">({{ e.estado }})</small></td>
+        <td class="text-end">
+          <form method="post" class="d-inline">
+            <input type="hidden" name="entidad" value="estado_atencion"><input type="hidden" name="accion" value="estado">
+            <input type="hidden" name="id" value="{{ e.id_estado }}">
+            <input type="hidden" name="nuevo_estado" value="{{ 'inactivo' if e.estado == 'activo' else 'activo' }}">
+            <button class="btn btn-sm btn-outline-warning">{{ 'Desactivar' if e.estado == 'activo' else 'Activar' }}</button>
+          </form>
+          <form method="post" class="d-inline">
+            <input type="hidden" name="entidad" value="estado_atencion"><input type="hidden" name="accion" value="eliminar">
+            <input type="hidden" name="id" value="{{ e.id_estado }}">
+            <button class="btn btn-sm btn-outline-danger">Eliminar</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+</div>
+{% endblock %}

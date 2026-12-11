@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block content %}
+<h3 class="mb-3">Servicios Adicionales y Categorías (H20)</h3>
+
+<form method="post" class="card card-body mb-3">
+  <input type="hidden" name="accion" value="crear_categoria">
+  <div class="row g-2">
+    <div class="col-md-4"><input name="nombre_categoria" class="form-control" placeholder="Nueva categoría (ej. Laboratorio)" required></div>
+    <div class="col-md-6"><input name="descripcion_categoria" class="form-control" placeholder="Descripción"></div>
+    <div class="col-md-2"><button class="btn btn-outline-primary w-100">Crear Categoría</button></div>
+  </div>
+</form>
+
+<form method="post" class="card card-body mb-4">
+  <input type="hidden" name="accion" value="crear_servicio">
+  <div class="row g-2">
+    <div class="col-md-3"><input name="nombre" class="form-control" placeholder="Nombre del servicio" required></div>
+    <div class="col-md-3">
+      <select name="id_categoria_servicio" class="form-select" required>
+        {% for c in categorias %}<option value="{{ c.id_categoria_servicio }}">{{ c.nombre }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2"><input type="number" step="0.01" min="1" name="tarifa_actual" class="form-control" placeholder="Tarifa" required></div>
+    <div class="col-md-3"><input name="descripcion" class="form-control" placeholder="Descripción"></div>
+    <div class="col-md-1"><button class="btn btn-success w-100">Crear</button></div>
+  </div>
+</form>
+
+<table class="table table-bordered bg-white align-middle">
+  <thead class="table-light"><tr><th>Servicio / Categoría / Tarifa</th><th>Cargos</th><th>Estado</th><th>Acciones</th></tr></thead>
+  <tbody>
+    {% for s in servicios %}
+    <tr>
+      <td>
+        <form method="post" class="d-flex gap-2">
+          <input type="hidden" name="accion" value="editar_servicio">
+          <input type="hidden" name="id_servicio" value="{{ s.id_servicio }}">
+          <input name="nombre" value="{{ s.nombre }}" class="form-control form-control-sm" required>
+          <select name="id_categoria_servicio" class="form-select form-select-sm">
+            {% for c in categorias %}
+              <option value="{{ c.id_categoria_servicio }}" {{ 'selected' if c.id_categoria_servicio == s.id_categoria_servicio }}>{{ c.nombre }}</option>
+            {% endfor %}
+          </select>
+          <input type="number" step="0.01" min="1" name="tarifa_actual" value="{{ s.tarifa_actual }}" class="form-control form-control-sm" required>
+          <input type="hidden" name="descripcion" value="{{ s.descripcion or '' }}">
+          <button class="btn btn-sm btn-primary">Guardar</button>
+        </form>
+      </td>
+      <td>{{ s.total_cargos }}</td>
+      <td><span class="badge bg-{{ 'success' if s.estado == 'activo' else 'secondary' }}">{{ s.estado }}</span></td>
+      <td>
+        <form method="post" class="d-inline">
+          <input type="hidden" name="accion" value="estado_servicio">
+          <input type="hidden" name="id_servicio" value="{{ s.id_servicio }}">
+          <input type="hidden" name="nuevo_estado" value="{{ 'inactivo' if s.estado == 'activo' else 'activo' }}">
+          <button class="btn btn-sm btn-outline-warning">{{ 'Desactivar' if s.estado == 'activo' else 'Activar' }}</button>
+        </form>
+        <form method="post" class="d-inline">
+          <input type="hidden" name="accion" value="eliminar_servicio">
+          <input type="hidden" name="id_servicio" value="{{ s.id_servicio }}">
+          <button class="btn btn-sm btn-outline-danger">Eliminar</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
