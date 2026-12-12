@@ -62,6 +62,17 @@ información real de la base de datos.
 
 ## 3. Cómo ejecutarlo
 
+### 3.0 Si ya tienes todo instalado (base creada, `.env` y dependencias)
+
+En la terminal, dentro de la carpeta del proyecto, basta con un comando:
+
+```bash
+python -m streamlit run streamlit_app.py
+```
+
+Y abrir `http://localhost:8501`. Los pasos 3.1 a 3.5 son para quien lo ejecuta
+por primera vez en un equipo nuevo.
+
 ### 3.1 Requisitos
 
 - **PostgreSQL** 15 o superior, instalado y en ejecución.
