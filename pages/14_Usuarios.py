@@ -3,7 +3,10 @@
 import streamlit as st
 
 from app import auth
-from app.data import repo as d
+from app.data import repo
+from app.ui.layout import datos_pendientes
+
+d = datos_pendientes(repo)
 from app.routes import PAGES
 from app.ui import components as c
 from app.ui.layout import aviso_sin_datos, guard

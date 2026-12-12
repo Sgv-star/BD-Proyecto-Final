@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from functools import wraps
+from typing import Callable
+
 import streamlit as st
 
 from app import auth
@@ -65,6 +68,42 @@ def aviso_sin_datos(conectada: bool | None = None) -> None:
         "del archivo `.env` (DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD) sean correctas.",
         icon=":material/database:",
     )
+
+
+def datos_pendientes(envuelto) -> Callable:
+    """Envuelve una función de `repo` para que las pantallas no se rompan.
+
+    Mientras la consulta siga como `NotImplementedError` en `app/data/repo.py`,
+    la pantalla muestra un aviso en lugar de una traza. Cuando el equipo escriba
+    la consulta, la función deja de mostrar el aviso sin tocar las pantallas.
+
+    Uso en cada pantalla (al principio del archivo):
+
+        d = layout.datos_pendientes(repo)
+        ...
+        filas = d.citas_hoy()
+    """
+    class _Pendiente:
+        def __getattr__(self, nombre: str) -> Callable:
+            funcion = getattr(envuelto, nombre)
+            if not callable(funcion):
+                return funcion
+
+            @wraps(funcion)
+            def envoltura(*args, **kwargs):
+                try:
+                    return funcion(*args, **kwargs)
+                except NotImplementedError as exc:
+                    st.info(
+                        f"Consulta pendiente de implementar: {exc}. "
+                        "Escriba el SQL en `app/data/repo.py` para ver la información.",
+                        icon=":material/pending:",
+                    )
+                    st.stop()
+
+            return envoltura
+
+    return _Pendiente()
 
 
 def guard(rol: str) -> None:

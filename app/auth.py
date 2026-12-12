@@ -21,7 +21,11 @@ def init() -> None:
 
 def login(usuario: str, clave: str) -> tuple[bool, str]:
     """Valida las credenciales contra la BD y abre la sesion."""
-    ok, msg, datos = repo.autenticar(usuario.strip(), clave)
+    try:
+        ok, msg, datos = repo.autenticar(usuario.strip(), clave)
+    except NotImplementedError:
+        return False, ("La consulta de inicio de sesión aún no está implementada. "
+                       "Escriba el SQL de `autenticar()` en `app/data/repo.py`.")
     if ok and datos:
         st.session_state["usuario"] = datos
     return ok, msg

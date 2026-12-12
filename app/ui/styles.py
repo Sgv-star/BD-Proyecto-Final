@@ -30,7 +30,14 @@ html, body, [class*="css"], .stApp{
 
 /* ---------- Chrome ---------- */
 header[data-testid="stHeader"]{ background:transparent; }
-#MainMenu, footer, [data-testid="stToolbar"]{ visibility:hidden; height:0; }
+/* Se ocultan el menu de Streamlit, el boton Deploy y la barra de herramientas, pero
+   NUNCA los botones de plegar/desplegar el menu lateral: sin ellos no se puede
+   volver a abrir el menu. */
+#MainMenu, footer,
+header[data-testid="stHeader"] [data-testid="stToolbarActions"],
+header[data-testid="stHeader"] [data-testid="stAppDeployButton"],
+header[data-testid="stHeader"] [data-testid="stMainMenu"]{ visibility:hidden; }
+header[data-testid="stHeader"] [data-testid="stToolbar"]{ height:auto; }
 .block-container{ padding-top:2.2rem; padding-bottom:3rem; max-width:1220px; }
 
 /* ---------- Barra lateral (sidebar = menu de navegacion) ---------- */
@@ -77,6 +84,24 @@ section[data-testid="stSidebar"] [data-testid="stButton"] > button:hover{
 }
 section[data-testid="stSidebar"] .stButton > button p{ color:inherit; }
 section[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button{ color:#EAF6F7; }
+
+/* Botones de plegar (dentro del menu) y desplegar (en el encabezado) el menu lateral.
+   Streamlit los deja en visibility:hidden hasta que el mouse entra al encabezado; aqui
+   se dejan siempre visibles y con contraste para que el usuario nunca se quede sin
+   forma de volver a abrir el menu. */
+section[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"],
+header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"]{ visibility:visible !important; }
+section[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button{
+  background:rgba(255,255,255,.16); border-radius:10px; border:1px solid rgba(255,255,255,.28);
+}
+section[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button:hover{
+  background:rgba(255,255,255,.28);
+}
+header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"]{
+  background:#0E7C86; border-radius:10px; color:#FFFFFF;
+}
+header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"]:hover{ background:#0A4A52; }
+header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"] svg{ color:#FFFFFF; fill:#FFFFFF; }
 
 /* ---------- Titulos ---------- */
 h1,h2,h3{ color:var(--ink); letter-spacing:-.02em; font-weight:800; }
