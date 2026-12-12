@@ -1,0 +1,75 @@
+"""Barra lateral, cierre de sesion y control de acceso por rol."""
+
+from __future__ import annotations
+
+import streamlit as st
+
+from app import auth
+from app.data import db
+from app.routes import PAGES
+from app.ui import components as c
+
+
+def sidebar(u: dict, paginas: list) -> None:
+    """Dibuja la barra lateral con el menu del rol y el cierre de sesion.
+
+    Todo se ejecuta dentro de la funcion de la pagina (ver `streamlit_app.py`),
+    por lo que cambiar el estado y volver a ejecutar basta para navegar.
+    """
+    if st.session_state.get("cerrar_sesion"):
+        auth.logout()
+        st.query_params.clear()
+        for clave in [k for k in st.session_state if k != "usuario"]:
+            del st.session_state[clave]
+        st.session_state["sesion_cerrada"] = True
+        st.rerun()
+
+    with st.sidebar:
+        st.markdown(c.logo(), unsafe_allow_html=True)
+        st.markdown(
+            '<div class="sv-user">'
+            f'<div style="font-weight:800;font-size:.95rem">{c.esc(u["nombre"])}</div>'
+            f'<div style="font-size:.78rem;opacity:.85">{c.esc(u["rol"])} · @{c.esc(u["usuario"])}</div>'
+            "</div>",
+            unsafe_allow_html=True,
+        )
+        # `st.page_link` solo acepta paginas registradas: se pasan los `st.Page`.
+        # Streamlit marca la activa dejando `href=""`; el CSS la resalta.
+        for pagina, (titulo, _archivo, _icono) in zip(paginas, PAGES.get(u["rol"], [])):
+            st.page_link(pagina, label=titulo)
+
+        st.markdown('<div style="height:14px"></div>', unsafe_allow_html=True)
+        if st.button("Cerrar sesión", icon=":material/logout:", use_container_width=True):
+            st.session_state["cerrar_sesion"] = True
+            st.rerun()
+
+        ok, detalle = db.estado()
+        pie = ("Base de datos conectada" if ok else "Sin conexión a la base de datos") + f" · {detalle}"
+        st.markdown(
+            f'<div style="font-size:.7rem;opacity:.6;margin-top:1rem;line-height:1.4">'
+            f'{c.esc(pie)}</div>',
+            unsafe_allow_html=True,
+        )
+
+
+def aviso_sin_datos(conectada: bool | None = None) -> None:
+    """Aviso mientras la base de datos no responda.
+
+    Se apaga solo cuando la conexion funciona; las pantallas ya consumen `repo`.
+    """
+    if conectada if conectada is not None else db.estado()[0]:
+        return
+    st.info(
+        "Sin conexión a la base de datos: la pantalla está lista, pero todavía no "
+        "hay información que mostrar. Configure la conexión en `app/data/db.py` e "
+        "implemente las consultas en `app/data/repo.py`.",
+        icon=":material/database:",
+    )
+
+
+def guard(rol: str) -> None:
+    """Verifica que el usuario autenticado tenga el rol de la pantalla."""
+    u = auth.actual()
+    if not u or u["rol"] != rol:
+        st.error(f"Esta sección es solo para el perfil {rol}.")
+        st.stop()

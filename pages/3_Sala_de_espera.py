@@ -1,0 +1,71 @@
+"""Registro de llegada y atención sin cita previa (historias 7 y 8)."""
+
+import streamlit as st
+
+from app import auth
+from app.data import repo as d
+from app.ui import components as c
+from app.ui.layout import aviso_sin_datos, guard
+
+aviso_sin_datos()
+guard("Recepcionista")
+
+c.page_header("Sala de espera", "Registre la llegada de las citas y asigne turnos sin cita", "Recepción")
+
+llegadas = [x for x in d.CITAS_HOY if x["estado"] == "programada"]
+k = st.columns(4)
+k[0].markdown(c.kpi("Por llegar", str(len(llegadas)), "citas programadas hoy", "clock"), unsafe_allow_html=True)
+k[1].markdown(c.kpi("En espera", str(len(d.TURNOS)), "turnos sin cita", "waiting", "warn"), unsafe_allow_html=True)
+k[2].markdown(c.kpi("Con prioridad", str(sum(1 for t in d.TURNOS if t["prioridad"] == "Alta")), "urgencias", "zap", "danger"), unsafe_allow_html=True)
+k[3].markdown(c.kpi("Atendidos", "2", "en el turno actual", "check", "ok"), unsafe_allow_html=True)
+
+st.write("")
+col_llegada, col_turno = st.columns([1.35, 1], gap="large")
+
+# ---------------------------------------------------------------- Llegadas
+with col_llegada, st.container(border=True):
+    c.section("Control de llegada", d.fecha_larga(d.HOY))
+    filas = []
+    for cita in d.CITAS_HOY:
+        if cita["estado"] not in ("programada", "en curso"):
+            continue
+        pac = d.paciente(cita["paciente_id"])
+        med = d.medico(cita["medico_id"])
+        estado = c.state_pill(cita["estado"]) if cita["estado"] == "en curso" else c.state_pill("por llegar")
+        filas.append(c.row(
+            c.avatar_initials(pac["nombre"]), pac["nombre"],
+            f"{cita['hora']} · {med['nombre']} · Cons. {med['consultorio']}",
+            estado,
+        ))
+    c.rows(filas)
+    st.write("")
+    opciones = [f"{x['hora']} · {d.paciente(x['paciente_id'])['nombre']}" for x in d.CITAS_HOY if x["estado"] == "programada"]
+    sel = st.selectbox("Registrar llegada de", opciones, label_visibility="collapsed")
+    if st.button("Registrar llegada", type="primary", use_container_width=True):
+        st.success(f"Llegada registrada a las {d.AHORA:%H:%M}. La cita pasó a «en curso».")
+        c.note("Si la cita está cancelada, es de otra fecha o la llegada ya fue registrada, "
+               "el sistema impide el cambio y muestra el motivo.")
+
+# ---------------------------------------------------------------- Sin cita
+with col_turno, st.container(border=True):
+    c.section("Atención sin cita", "turnos")
+    with st.form("turno", border=False):
+        doc = st.text_input("Documento del paciente", placeholder="Ej. 10.223.344")
+        tipo = st.selectbox("Tipo", [t["tipo"] for t in d.TIPOS_CONSULTA])
+        prioridad = st.radio("Prioridad", ["Normal", "Alta (urgencias)"], horizontal=True)
+        crear = st.form_submit_button("Asignar turno", type="primary", use_container_width=True)
+    if crear:
+        if d.paciente_por_doc(doc):
+            st.success("Turno asignado. El paciente pasa a la cola de espera.")
+        else:
+            st.error("No hay disponibilidad de médicos o el paciente no existe.")
+
+    st.write("")
+    c.section("Cola de turnos")
+    orden = sorted(d.TURNOS, key=lambda t: (t["prioridad"] != "Alta", t["num"]))
+    filas = []
+    for t in orden:
+        pac = d.paciente(t["paciente_id"])
+        prio = c.pills([("Urgencia", "danger")]) if t["prioridad"] == "Alta" else c.pills([("Normal", "muted")])
+        filas.append(c.row(f"#{t['num']}", pac["nombre"], f"Ingreso {t['hora']} · {prio}", c.state_pill(t["estado"])))
+    c.rows(filas)
