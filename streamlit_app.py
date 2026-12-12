@@ -78,7 +78,7 @@ def login() -> None:
                     st.error(msg)
         if not db.estado()[0]:
             st.caption("Sin conexión a la base de datos: el inicio de sesión no está "
-                       "disponible hasta configurarla.")
+                       "disponible. Inicie PostgreSQL y revise el archivo `.env`.")
 
 
 def pantalla(archivo: str) -> None:

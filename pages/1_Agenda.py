@@ -14,7 +14,7 @@ guard("Recepcionista")
 c.page_header("Agenda médica", d.fecha_larga(d.HOY) + " · jornada 07:00 – 18:00", "Recepción")
 
 # -------------------------------------------------- KPIs del día
-citas = d.CITAS_HOY
+citas = d.citas_hoy()
 programadas = sum(1 for x in citas if x["estado"] == "programada")
 en_curso = sum(1 for x in citas if x["estado"] == "en curso")
 finalizadas = sum(1 for x in citas if x["estado"] == "finalizada")
@@ -34,7 +34,7 @@ col_agenda, col_doctores = st.columns([1.6, 1], gap="large")
 with col_agenda:
     with st.container(border=True):
         c.section("Agenda del día", "por médico")
-        filtro = st.multiselect("Filtrar médicos", [m["nombre"] for m in d.MEDICOS],
+        filtro = st.multiselect("Filtrar médicos", [m["nombre"] for m in d._medicos()],
                                 placeholder="Todos los médicos", label_visibility="collapsed")
         filas = []
         for cita in citas:
@@ -60,9 +60,10 @@ with col_agenda:
 with col_doctores:
     with st.container(border=True):
         c.section("Médicos disponibles", "por especialidad")
-        esp = st.selectbox("Especialidad", [e["nombre"] for e in d.ESPECIALIDADES if e["activa"]])
+        activas = [e["nombre"] for e in d.especialidades() if e["activa"]]
+        esp = st.selectbox("Especialidad", activas) if activas else None
         fecha = st.date_input("Fecha", value=d.HOY)
-        disponibles = d.disponibles(esp, fecha)
+        disponibles = d.disponibles(esp, fecha) if esp else []
         bloques = []
         for m in disponibles:
             horario = ", ".join(f"{b[0]} {b[1]}–{b[2]}" for b in m["bloques"])
@@ -72,7 +73,7 @@ with col_doctores:
             c.rows(bloques)
             st.write("")
             if st.button("Agendar cita", type="primary", use_container_width=True):
-                st.switch_page("pages/2_Citas.py")
+                st.success("Seleccione la hora en «Citas» del menú lateral para confirmar.")
         else:
             st.warning("Sin médicos disponibles")
             c.note("No hay médicos activos para esta especialidad en la fecha elegida. "

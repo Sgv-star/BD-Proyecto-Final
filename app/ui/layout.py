@@ -60,9 +60,9 @@ def aviso_sin_datos(conectada: bool | None = None) -> None:
     if conectada if conectada is not None else db.estado()[0]:
         return
     st.info(
-        "Sin conexión a la base de datos: la pantalla está lista, pero todavía no "
-        "hay información que mostrar. Configure la conexión en `app/data/db.py` e "
-        "implemente las consultas en `app/data/repo.py`.",
+        "Sin conexión a la base de datos: no se puede consultar la información. "
+        "Verifique que el servidor PostgreSQL esté en ejecución y que las credenciales "
+        "del archivo `.env` (DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD) sean correctas.",
         icon=":material/database:",
     )
 

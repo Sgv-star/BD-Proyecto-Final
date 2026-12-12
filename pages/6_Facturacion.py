@@ -12,12 +12,16 @@ guard("Recepcionista")
 
 c.page_header("Facturación", "Servicios de la atención, factura y registro de pagos", "Recepción")
 
-# Factura seleccionada (la última con saldo pendiente)
-fac = next(f for f in d.FACTURAS if f["estado"] == "parcial")
+# Factura seleccionada: la más reciente que aún tenga saldo pendiente
+pendientes = [f for f in d.facturas() if f["estado"] != "pagada"]
+if not pendientes:
+    st.info("No hay facturas con saldo pendiente.")
+    st.stop()
+fac = pendientes[0]
 pac = d.paciente(fac["paciente_id"])
 total = fac["consulta"] - fac["descuento"] + fac["servicios"]
 saldo = total - fac["pagado"]
-cargos = [x for x in d.CARGOS if x["id"] in fac["cargos"]]
+cargos = [x for x in d.cargos() if x["id"] in fac["cargos"]]
 
 col_izq, col_fact = st.columns([1.15, 1], gap="large")
 
@@ -26,8 +30,8 @@ with col_izq:
     with st.container(border=True):
         c.section("Cargar servicio adicional", "a la cuenta del paciente")
         with st.form("cargo", border=False):
-            serv_name = st.selectbox("Servicio", [s["nombre"] for s in d.SERVICIOS if s["activo"]])
-            serv = next(s for s in d.SERVICIOS if s["nombre"] == serv_name)
+            serv_name = st.selectbox("Servicio", [s["nombre"] for s in d.servicios() if s["activo"]])
+            serv = next(s for s in d.servicios() if s["nombre"] == serv_name)
             h1, h2 = st.columns(2)
             h1.number_input("Cantidad", min_value=1, value=1)
             h2.text_input("Valor unitario", value=d.dinero(serv["tarifa"]), disabled=True)
@@ -37,7 +41,7 @@ with col_izq:
     with st.container(border=True):
         c.section("Servicios cargados hoy")
         filas = []
-        for x in d.CARGOS:
+        for x in d.cargos():
             filas.append(c.row(
                 x["categoria"][:2].upper(),
                 x["servicio"],
@@ -75,7 +79,7 @@ with col_fact:
     with st.container(border=True):
         c.section("Registrar pago")
         with st.form("pago", border=False):
-            medio = st.selectbox("Medio de pago", [m["nombre"] for m in d.MEDIOS_PAGO if m["activo"]])
+            medio = st.selectbox("Medio de pago", [m["nombre"] for m in d.medios_pago() if m["activo"]])
             valor = st.number_input("Valor recibido", min_value=0, value=saldo, step=1000)
             ref = st.text_input("Referencia (opcional)")
             if st.form_submit_button("Registrar pago", type="primary", use_container_width=True):
@@ -89,7 +93,7 @@ with col_fact:
 st.write("")
 with st.container(border=True):
     c.section("Últimas facturas")
-    for f in d.FACTURAS:
+    for f in d.facturas():
         p = d.paciente(f["paciente_id"])
         t = f["consulta"] - f["descuento"] + f["servicios"]
         st.markdown(c.row(

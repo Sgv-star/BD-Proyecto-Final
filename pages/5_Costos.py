@@ -14,8 +14,8 @@ c.page_header("Costos y tarifas", "Tarifas vigentes, convenios y cálculo del va
 
 # -------------------------------------------------- Tarifas por tipo
 c.section("Costo por tipo de consulta")
-cols = st.columns(len(d.TIPOS_CONSULTA))
-for col, t in zip(cols, d.TIPOS_CONSULTA):
+cols = st.columns(len(d.tipos_consulta()))
+for col, t in zip(cols, d.tipos_consulta()):
     col.markdown(c.kpi(t["tipo"], d.dinero(t["costo"]), f"{t['duracion']} min", "money"), unsafe_allow_html=True)
 
 st.write("")
@@ -26,7 +26,7 @@ with col_calc, st.container(border=True):
     c.section("Calcular el total de una consulta")
     with st.form("calc", border=False):
         doc = st.text_input("Documento del paciente", value="1.112.345.678")
-        tipo = st.selectbox("Tipo de consulta", [t["tipo"] for t in d.TIPOS_CONSULTA])
+        tipo = st.selectbox("Tipo de consulta", [t["tipo"] for t in d.tipos_consulta()])
         calcular = st.form_submit_button("Calcular", type="primary", use_container_width=True)
 
     pac = d.paciente_por_doc(doc) if doc else None
@@ -47,7 +47,7 @@ with col_calc, st.container(border=True):
 with col_conv, st.container(border=True):
     c.section("Descuentos por convenio", "empresas")
     filas = []
-    for conv in d.CONVENIOS:
+    for conv in d.convenios():
         vigente = d.convenio_vigente(conv)
         tono = "ok" if vigente else "danger"
         filas.append(c.row(

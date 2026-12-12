@@ -15,18 +15,18 @@ c.page_header("Servicios adicionales", "Laboratorio, rayos X, fisioterapia y vac
 cat_icons = {"Laboratorio": "🧪", "Rayos X": "🩻", "Fisioterapia": "🦵", "Vacunación": "💉"}
 
 k = st.columns(4)
-for col, cat in zip(k, d.CATEGORIAS_SERVICIO):
-    n = sum(1 for s in d.SERVICIOS if s["categoria"] == cat and s["activo"])
+for col, cat in zip(k, d.categorias_servicio()):
+    n = sum(1 for s in d.servicios() if s["categoria"] == cat and s["activo"])
     col.markdown(c.kpi(cat, str(n), "servicios activos", "tag", "accent"), unsafe_allow_html=True)
 
 st.write("")
 col_lista, col_form = st.columns([1.25, 1], gap="large")
 
 with col_lista, st.container(border=True):
-    filtro = st.multiselect("Filtrar por categoría", d.CATEGORIAS_SERVICIO, placeholder="Todas las categorías")
+    filtro = st.multiselect("Filtrar por categoría", d.categorias_servicio(), placeholder="Todas las categorías")
     c.section("Catálogo de servicios")
     filas = []
-    for s in d.SERVICIOS:
+    for s in d.servicios():
         if filtro and s["categoria"] not in filtro:
             continue
         filas.append(c.row(
@@ -40,7 +40,7 @@ with col_form, st.container(border=True):
     c.section("Nuevo servicio")
     with st.form("servicio", border=False):
         nombre = st.text_input("Nombre")
-        categoria = st.selectbox("Categoría", d.CATEGORIAS_SERVICIO)
+        categoria = st.selectbox("Categoría", d.categorias_servicio())
         tarifa = st.number_input("Tarifa", min_value=0, value=45000, step=1000)
         if st.form_submit_button("Guardar servicio", type="primary", use_container_width=True):
             if not nombre.strip() or tarifa <= 0:

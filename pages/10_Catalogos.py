@@ -17,9 +17,9 @@ tab_esp, tab_aseg, tab_medios = st.tabs(["Especialidades", "Aseguradoras", "Medi
 with tab_esp:
     col_lista, col_nuevo = st.columns([1.2, 1], gap="large")
     with col_lista, st.container(border=True):
-        c.section("Especialidades", f"{len(d.ESPECIALIDADES)} registros")
+        c.section("Especialidades", f"{len(d.especialidades())} registros")
         filas = []
-        for e in d.ESPECIALIDADES:
+        for e in d.especialidades():
             filas.append(c.row(
                 e["nombre"][:2].upper(), e["nombre"], f"{e['descripcion']} · {e['medicos']} médicos",
                 c.state_pill("Activa" if e["activa"] else "Inactiva"),
@@ -31,7 +31,7 @@ with tab_esp:
             nombre = st.text_input("Nombre", placeholder="Debe ser único")
             desc = st.text_input("Descripción")
             if st.form_submit_button("Crear especialidad", type="primary", use_container_width=True):
-                if any(nombre.strip().lower() == x["nombre"].lower() for x in d.ESPECIALIDADES):
+                if any(nombre.strip().lower() == x["nombre"].lower() for x in d.especialidades()):
                     st.error("Ya existe una especialidad con ese nombre.")
                 else:
                     st.success("Especialidad creada.")
@@ -41,7 +41,7 @@ with tab_aseg:
     with st.container(border=True):
         c.section("Aseguradoras", "NIT único")
         filas = []
-        for a in d.ASEGURADORAS:
+        for a in d.aseguradoras():
             filas.append(c.row(
                 a["razon_social"][:2].upper(), a["razon_social"],
                 f"NIT {a['nit']} · {a['telefono']}",
@@ -61,7 +61,7 @@ with tab_aseg:
 with tab_medios:
     with st.container(border=True):
         c.section("Medios de pago")
-        st.markdown(" ".join(c.pills([(m["nombre"], "ok" if m["activo"] else "muted")]) for m in d.MEDIOS_PAGO),
+        st.markdown(" ".join(c.pills([(m["nombre"], "ok" if m["activo"] else "muted")]) for m in d.medios_pago()),
                     unsafe_allow_html=True)
         st.write("")
         g = st.columns([2, 1])

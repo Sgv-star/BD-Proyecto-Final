@@ -22,8 +22,8 @@ with tab_nueva:
         with st.form("nueva_cita", border=False):
             doc = st.text_input("Documento del paciente", placeholder="Ej. 1.112.345.678")
             pac = d.paciente_por_doc(doc) if doc else None
-            tipo = st.selectbox("Tipo de consulta", [t["tipo"] for t in d.TIPOS_CONSULTA])
-            esp = st.selectbox("Especialidad", [e["nombre"] for e in d.ESPECIALIDADES if e["activa"]])
+            tipo = st.selectbox("Tipo de consulta", [t["tipo"] for t in d.tipos_consulta()])
+            esp = st.selectbox("Especialidad", [e["nombre"] for e in d.especialidades() if e["activa"]])
             medicos = [m["nombre"] for m in d.disponibles(esp, d.HOY)]
             medico = st.selectbox("Médico", medicos or ["Sin médicos disponibles"], disabled=not medicos)
             col1, col2 = st.columns(2)
@@ -56,8 +56,11 @@ with tab_nueva:
 
 # ---------------------------------------------------------------- Semana
 with tab_semana:
-    cols = st.columns(len(d.CITAS_SEMANA[:5]))
-    for col, cita in zip(cols, d.CITAS_SEMANA[:5]):
+    proximas = d.citas_semana()[:5]
+    if not proximas:
+        st.info("No hay citas programadas para los próximos 7 días.")
+    cols = st.columns(len(proximas)) if proximas else []
+    for col, cita in zip(cols, proximas):
         med = d.medico(cita["medico_id"])
         pac = d.paciente(cita["paciente_id"])
         with col, st.container(border=True):
@@ -69,9 +72,9 @@ with tab_semana:
 
     with st.container(border=True):
         c.section("Cancelar o reprogramar", "requiere motivo")
-        citas_prog = [x for x in d.CITAS_SEMANA if x["estado"] == "programada"]
+        citas_prog = [x for x in d.citas_semana() if x["estado"] == "por llegar"]
         etiquetas = [f"{d.fecha_es(x['fecha'])} {x['hora']} · {d.paciente(x['paciente_id'])['nombre']}" for x in citas_prog]
-        elegida = st.selectbox("Cita", etiquetas)
+        st.selectbox("Cita", etiquetas or ["Sin citas programadas en la semana"])
         accion = st.radio("Acción", ["Cancelar", "Reprogramar"], horizontal=True)
         motivo = st.text_input("Motivo", placeholder="Obligatorio para cancelar")
         nueva_fecha = st.date_input("Nueva fecha", value=d.HOY, key="rep") if accion == "Reprogramar" else None
@@ -84,13 +87,24 @@ with tab_semana:
 # ---------------------------------------------------------------- Historial
 with tab_historial:
     with st.container(border=True):
-        c.section("Historial de Laura Sofía Martínez", "1.112.345.678")
+        buscar = st.text_input("Consultar historial por documento", placeholder="Ej. 30010001")
+        hist_pac = d.paciente_por_doc(buscar) if buscar else None
+        if buscar and not hist_pac:
+            st.warning("Paciente no registrado.")
+            historial = []
+        else:
+            historial = d.historial_paciente(hist_pac["id"]) if hist_pac else []
+            c.section(hist_pac["nombre"] if hist_pac else "Historial del paciente",
+                      f"{hist_pac['tipo_doc']} {hist_pac['documento']}" if hist_pac
+                      else "busque un paciente")
         filas = []
-        for h in d.HISTORIAL_PACIENTE_1:
-            med = d.medico(h["medico_id"])
+        for h in historial:
             filas.append(c.row(
                 d.fecha_es(h["fecha"])[:3].capitalize(), h["tipo"],
-                f"{d.fecha_es(h['fecha'])} · {h['hora']} · {med['nombre']}",
+                f"{d.fecha_es(h['fecha'])} · {h['hora']} · {h['medico']}",
                 c.state_pill(h["estado"]),
             ))
-        c.rows(filas)
+        if filas:
+            c.rows(filas)
+        elif not buscar:
+            c.note("Escriba un documento para ver las citas y turnos del paciente.")

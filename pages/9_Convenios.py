@@ -15,7 +15,7 @@ c.page_header("Convenios empresariales", "Descuentos, beneficios y vigencia por 
 col_lista, col_form = st.columns([1.15, 1], gap="large")
 
 with col_lista:
-    for conv in d.CONVENIOS:
+    for conv in d.convenios():
         vig = d.convenio_vigente(conv)
         with st.container(border=True):
             top = st.columns([3, 1])
@@ -36,7 +36,7 @@ with col_lista:
 with col_form, st.container(border=True):
     c.section("Crear / editar convenio")
     with st.form("convenio", border=False):
-        empresa = st.selectbox("Empresa", [x["empresa"] for x in d.CONVENIOS] + ["Nueva empresa…"])
+        empresa = st.selectbox("Empresa", [x["empresa"] for x in d.convenios()] + ["Nueva empresa…"])
         nit = st.text_input("NIT de la empresa")
         razon = st.text_input("Razón social")
         descuento = st.slider("Porcentaje de descuento", 0, 100, 15)

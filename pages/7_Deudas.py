@@ -21,12 +21,14 @@ def estado_deuda(dd: dict) -> str:
 
 c.page_header("Deudas de pacientes", "Saldos pendientes, vencimientos y codeudores", "Recepción")
 
-lista = [(dd, estado_deuda(dd)) for dd in d.DEUDAS]
+lista = [(dd, estado_deuda(dd)) for dd in d.deudas()]
 total = sum(dd["saldo"] for dd, _ in lista)
 vencido = sum(dd["saldo"] for dd, e in lista if e == "Vencida")
 
 k = st.columns(3)
-k[0].markdown(c.kpi("Cartera total", d.dinero(total), f"{len(lista)} deudas", "wallet"), unsafe_allow_html=True)
+k[0].markdown(c.kpi("Cartera total", d.dinero(total),
+              f"{len(lista)} deuda" + ("" if len(lista) == 1 else "s"), "wallet"),
+              unsafe_allow_html=True)
 k[1].markdown(c.kpi("Vencido", d.dinero(vencido), "requiere gestión", "debt", "danger"), unsafe_allow_html=True)
 k[2].markdown(c.kpi("Vigente", d.dinero(total - vencido), "dentro del plazo", "clock", "ok"), unsafe_allow_html=True)
 
@@ -57,7 +59,7 @@ with col_acciones:
     with st.container(border=True):
         c.section("Registrar abono")
         etiquetas = {f"{dd['factura']} · {d.paciente(dd['paciente_id'])['nombre']}": dd for dd, _ in lista}
-        sel = st.selectbox("Deuda", list(etiquetas))
+        st.selectbox("Deuda", list(etiquetas) or ["Sin deudas registradas"])
         monto = st.number_input("Valor del abono", min_value=0, value=20000, step=5000)
         if st.button("Registrar abono", type="primary", use_container_width=True):
             objetivo = etiquetas[sel]
@@ -68,7 +70,9 @@ with col_acciones:
 
     with st.container(border=True):
         c.section("Asociar codeudor")
-        deuda_sel = st.selectbox("Deuda vigente", [f"{dd['factura']}" for dd, e in lista if e != "Saldada"])
-        codeudor = st.selectbox("Codeudor", [p["nombre"] for p in d.PACIENTES])
+        st.selectbox("Deuda vigente",
+                     [f"{dd['factura']}" for dd, e in lista if e != "Saldada"]
+                     or ["Sin deudas vigentes"])
+        codeudor = st.selectbox("Codeudor", [p["nombre"] for p in d._pacientes_detalle()])
         if st.button("Asociar codeudor", use_container_width=True):
             st.success(f"{codeudor} asociado como codeudor.")

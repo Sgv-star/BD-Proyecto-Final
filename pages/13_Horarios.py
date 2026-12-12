@@ -17,8 +17,8 @@ DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"]
 col_lista, col_form = st.columns([1.15, 1], gap="large")
 
 with col_lista, st.container(border=True):
-    medico = st.selectbox("Médico", [m["nombre"] for m in d.MEDICOS])
-    m = next(x for x in d.MEDICOS if x["nombre"] == medico)
+    medico = st.selectbox("Médico", [m["nombre"] for m in d._medicos()])
+    m = next(x for x in d._medicos() if x["nombre"] == medico)
     st.markdown(f'<div class="sv-soft">{c.esc(m["especialidad"])} · Consultorio {c.esc(m["consultorio"])}</div>',
                 unsafe_allow_html=True)
     st.write("")

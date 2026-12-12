@@ -23,7 +23,7 @@ tab_lista, tab_nuevo = st.tabs(["Directorio", "Registrar empleado"])
 with tab_lista:
     with st.container(border=True):
         filas = []
-        for p in d.PERSONAL:
+        for p in d.personal():
             badge = c.pills([(p["tipo"], "info")])
             filas.append(c.row(
                 c.avatar_initials(p["nombre"]), p["nombre"],
@@ -44,7 +44,7 @@ with tab_nuevo:
             nombre = st.text_input("Nombre completo")
             h = st.columns(2)
             ingreso = h[0].date_input("Fecha de ingreso", value=d.HOY)
-            supervisor = h[1].selectbox("Supervisor", ["—"] + [x["nombre"] for x in d.PERSONAL])
+            supervisor = h[1].selectbox("Supervisor", ["—"] + [x["nombre"] for x in d.personal()])
 
             if tipo == "Médico":
                 st.markdown('<div class="sv-eyebrow" style="margin-top:.6rem">Datos médicos</div>',
@@ -52,7 +52,7 @@ with tab_nuevo:
                 m1, m2, m3 = st.columns(3)
                 m1.text_input("Registro médico")
                 m2.text_input("Consultorio")
-                m3.multiselect("Especialidades", [e["nombre"] for e in d.ESPECIALIDADES if e["activa"]])
+                m3.multiselect("Especialidades", [e["nombre"] for e in d.especialidades() if e["activa"]])
             else:
                 st.markdown('<div class="sv-eyebrow" style="margin-top:.6rem">Acceso</div>',
                             unsafe_allow_html=True)

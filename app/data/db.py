@@ -12,10 +12,32 @@ from __future__ import annotations
 
 import os
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, Iterator, Sequence
 
+
+def _cargar_env() -> None:
+    """Lee el archivo `.env` de la raiz del proyecto, si existe.
+
+    Formato: una variable por linea (`CLAVE=valor`); las lineas vacias y las que
+    empiezan por `#` se ignoran. Las variables ya definidas en el sistema operativo
+    tienen prioridad.
+    """
+    archivo = Path(__file__).resolve().parents[2] / ".env"
+    if not archivo.exists():
+        return
+    for linea in archivo.read_text(encoding="utf-8").splitlines():
+        texto = linea.strip()
+        if not texto or texto.startswith("#") or "=" not in texto:
+            continue
+        clave, valor = texto.split("=", 1)
+        os.environ.setdefault(clave.strip(), valor.strip().strip("'\""))
+
+
+_cargar_env()
+
 # ---------------------------------------------------------------- Configuracion
-# Lee variables de entorno (o un `.env` gestionado por el sistema operativo).
+# Lee variables de entorno (o el archivo `.env` de la raiz):
 #   DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD
 DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_PORT = int(os.getenv("DB_PORT", "5432"))

@@ -155,3 +155,26 @@ SELECT
     f.estado_pago,
     f.id_atencion
 FROM factura f;
+
+-- 7. Agenda del día: citas y turnos con los datos del paciente ya unidos
+CREATE OR REPLACE VIEW vw_agenda_del_dia AS
+SELECT
+    ad.id_atencion,
+    ad.fecha_atencion,
+    ad.hora_inicio,
+    ad.hora_fin,
+    ad.id_paciente,
+    pd.nombre_completo AS nombre_paciente,
+    pd.numero_documento,
+    ad.id_medico,
+    ad.nombre_medico,
+    ad.tipo_consulta,
+    ad.especialidad,
+    ad.estado_atencion,
+    ad.tipo_atencion,
+    ad.canal_agendamiento,
+    ad.numero_turno,
+    ad.prioridad,
+    ad.motivo_consulta
+FROM vw_atencion_detalle ad
+JOIN vw_paciente_detalle pd ON pd.id_paciente = ad.id_paciente;

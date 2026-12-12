@@ -38,7 +38,7 @@ with col_lista, st.container(border=True):
 with col_form, st.container(border=True):
     c.section("Crear usuario")
     with st.form("usuario", border=False):
-        empleado = st.selectbox("Empleado", [p["nombre"] for p in d.PERSONAL])
+        empleado = st.selectbox("Empleado", [p["nombre"] for p in d.personal()])
         usuario = st.text_input("Usuario", placeholder="usuario de ingreso")
         clave = st.text_input("Contraseña", type="password", value="••••••••")
         rol = st.selectbox("Rol", list(PAGES))

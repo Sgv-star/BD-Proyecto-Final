@@ -183,3 +183,72 @@ INSERT INTO pago (fecha_pago, hora_pago, valor_pagado, referencia, numero_factur
 
 INSERT INTO deuda (monto_inicial, saldo_pendiente, fecha_registro, fecha_vencimiento, estado, numero_factura) VALUES
     (205000.00, 205000.00, CURRENT_DATE - 8, CURRENT_DATE - 1, 'vencida', 2);
+
+-- 12. ATENCIONES DEL DÍA (para que agenda, sala de espera y facturación tengan
+--     datos el día en que se carga la base). Los identificadores son dinámicos:
+--     no se escriben números fijos de atencion_medica.
+INSERT INTO atencion_medica (fecha_atencion, hora_inicio, hora_fin, motivo_consulta, id_paciente, id_medico, id_consulta, id_especialidad, id_estado)
+SELECT CURRENT_DATE, TIME '08:00', TIME '08:30', 'Consulta de control', p.id_paciente, 4, 1, 1, e.id_estado
+FROM paciente p, estado_atencion e
+WHERE p.numero_documento = '30010001' AND e.nombre = 'finalizada';
+
+INSERT INTO atencion_medica (fecha_atencion, hora_inicio, hora_fin, motivo_consulta, id_paciente, id_medico, id_consulta, id_especialidad, id_estado)
+SELECT CURRENT_DATE, TIME '09:00', TIME '09:30', 'Dolor abdominal', p.id_paciente, 4, 1, 1, e.id_estado
+FROM paciente p, estado_atencion e
+WHERE p.numero_documento = '30010003' AND e.nombre = 'en curso';
+
+INSERT INTO atencion_medica (fecha_atencion, hora_inicio, motivo_consulta, id_paciente, id_medico, id_consulta, id_especialidad, id_estado)
+SELECT CURRENT_DATE, TIME '10:00', 'Fiebre y malestar general', p.id_paciente, 4, 1, 1, e.id_estado
+FROM paciente p, estado_atencion e
+WHERE p.numero_documento = '30010004' AND e.nombre = 'programada';
+
+INSERT INTO atencion_medica (fecha_atencion, hora_inicio, motivo_consulta, id_paciente, id_medico, id_consulta, id_especialidad, id_estado)
+SELECT CURRENT_DATE, TIME '11:00', 'Chequeo de presión', p.id_paciente, 5, 1, 1, e.id_estado
+FROM paciente p, estado_atencion e
+WHERE p.numero_documento = '30010002' AND e.nombre = 'programada';
+
+INSERT INTO atencion_medica (fecha_atencion, hora_inicio, motivo_consulta, id_paciente, id_medico, id_consulta, id_especialidad, id_estado)
+SELECT CURRENT_DATE, TIME '12:00', 'Turno sin cita: dolor lumbar', p.id_paciente, 5, 4, 1, e.id_estado
+FROM paciente p, estado_atencion e
+WHERE p.numero_documento = '30010001' AND e.nombre = 'en espera';
+
+-- Las programadas de hoy son citas; el turno sin cita lleva su número de turno.
+INSERT INTO cita (id_atencion, canal_agendamiento, fecha_agendamiento)
+SELECT am.id_atencion, 'telefonico', CURRENT_DATE
+FROM atencion_medica am
+JOIN paciente p ON p.id_paciente = am.id_paciente
+JOIN estado_atencion e ON e.id_estado = am.id_estado
+WHERE am.fecha_atencion = CURRENT_DATE AND e.nombre = 'programada'
+  AND am.id_atencion NOT IN (SELECT id_atencion FROM cita);
+
+INSERT INTO turno (id_atencion, numero_turno, prioridad, hora_llegada)
+SELECT am.id_atencion, 1, 'urgente', TIME '11:50'
+FROM atencion_medica am
+JOIN paciente p ON p.id_paciente = am.id_paciente
+JOIN estado_atencion e ON e.id_estado = am.id_estado
+WHERE am.fecha_atencion = CURRENT_DATE AND e.nombre = 'en espera'
+  AND p.numero_documento = '30010001'
+  AND am.id_atencion NOT IN (SELECT id_atencion FROM turno);
+
+-- Cargo de servicio y factura parcial (con saldo) para la atención en curso.
+INSERT INTO cargo_servicio (fecha_cargo, hora_cargo, cantidad, valor_unitario, id_atencion, id_servicio)
+SELECT CURRENT_DATE, TIME '09:35', 1, sa.tarifa_actual, am.id_atencion, sa.id_servicio
+FROM atencion_medica am
+JOIN paciente p ON p.id_paciente = am.id_paciente
+JOIN servicio_adicional sa ON sa.nombre = 'Cuadro Hemático'
+WHERE am.fecha_atencion = CURRENT_DATE AND p.numero_documento = '30010003';
+
+INSERT INTO factura (fecha_emision, hora_emision, valor_consulta, valor_descuento, total_servicios, estado_pago, id_atencion)
+SELECT CURRENT_DATE, TIME '09:40', tc.costo_actual, 15000, 38000, 'parcial', am.id_atencion
+FROM atencion_medica am
+JOIN paciente p ON p.id_paciente = am.id_paciente
+JOIN tipo_consulta tc ON tc.id_consulta = am.id_consulta
+WHERE am.fecha_atencion = CURRENT_DATE AND p.numero_documento = '30010003';
+
+INSERT INTO pago (fecha_pago, hora_pago, valor_pagado, referencia, numero_factura, id_medio_pago)
+SELECT CURRENT_DATE, TIME '09:45', 20000, 'EF-101', f.numero_factura, mp.id_medio_pago
+FROM factura f
+JOIN atencion_medica am ON am.id_atencion = f.id_atencion
+JOIN paciente p ON p.id_paciente = am.id_paciente
+JOIN medio_pago mp ON mp.nombre = 'Efectivo'
+WHERE am.fecha_atencion = CURRENT_DATE AND p.numero_documento = '30010003';

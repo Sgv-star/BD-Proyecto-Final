@@ -28,9 +28,9 @@ with tab_buscar:
                         unsafe_allow_html=True)
 
     with col_lista, st.container(border=True):
-        c.section("Pacientes recientes", f"{len(d.PACIENTES)} registros")
+        c.section("Pacientes recientes", f"{len(d._pacientes_detalle())} registros")
         filas = []
-        for p in d.PACIENTES:
+        for p in d._pacientes_detalle():
             filas.append(c.row(
                 c.avatar_initials(p["nombre"]), p["nombre"],
                 f"{p['tipo_doc']} {p['documento']} · {d.edad(p['nacimiento'])} años",
@@ -95,7 +95,7 @@ with tab_registrar:
                 st.markdown('<div class="sv-eyebrow" style="margin-top:.6rem">Datos de afiliación</div>',
                             unsafe_allow_html=True)
                 a1, a2, a3, a4 = st.columns(4)
-                a1.selectbox("Aseguradora", [x["razon_social"] for x in d.ASEGURADORAS if x["activa"]])
+                a1.selectbox("Aseguradora", [x["razon_social"] for x in d.aseguradoras() if x["activa"]])
                 a2.text_input("Número de afiliación")
                 a3.selectbox("Régimen", ["Contributivo", "Subsidiado"])
                 a4.selectbox("Tipo de afiliación", ["Cotizante", "Beneficiario"])
@@ -104,7 +104,7 @@ with tab_registrar:
                 st.markdown('<div class="sv-eyebrow" style="margin-top:.6rem">Datos del convenio</div>',
                             unsafe_allow_html=True)
                 v1, v2 = st.columns(2)
-                v1.selectbox("Convenio", [x["empresa"] for x in d.CONVENIOS])
+                v1.selectbox("Convenio", [x["empresa"] for x in d.convenios()])
                 v2.text_input("Código de empleado")
 
             if st.form_submit_button("Guardar paciente", type="primary", use_container_width=True):

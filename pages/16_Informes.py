@@ -17,12 +17,12 @@ tab_oferta, tab_citas, tab_ingresos = st.tabs(
 )
 
 with tab_oferta:
-    filtro = st.multiselect("Filtrar por categoría", d.CATEGORIAS_SERVICIO, placeholder="Todas")
+    filtro = st.multiselect("Filtrar por categoría", d.categorias_servicio(), placeholder="Todas")
     st.write("")
     col1, col2 = st.columns(2, gap="large")
     with col1, st.container(border=True):
         c.section("Servicios disponibles")
-        for s in d.SERVICIOS:
+        for s in d.servicios():
             if filtro and s["categoria"] not in filtro:
                 continue
             st.markdown(c.row(s["nombre"][:2].upper(), s["nombre"], s["categoria"],
@@ -30,7 +30,7 @@ with tab_oferta:
                         unsafe_allow_html=True)
     with col2, st.container(border=True):
         c.section("Especialidades", "número de médicos")
-        for e in d.ESPECIALIDADES:
+        for e in d.especialidades():
             st.markdown(c.row(e["nombre"][:2].upper(), e["nombre"], e["descripcion"],
                               c.pills([(f"{e['medicos']} médicos", "info")])),
                         unsafe_allow_html=True)
@@ -48,21 +48,23 @@ with tab_citas:
         else:
             c.section(f"Citas de {pac['nombre']}", "rango seleccionado")
             filas = []
-            for h in d.HISTORIAL_PACIENTE_1:
-                med = d.medico(h["medico_id"])
+            for h in d.historial_paciente(pac["id"]):
                 filas.append(c.row(
                     h["tipo"][:2].upper(), f"{d.fecha_es(h['fecha'])} · {h['hora']}",
-                    f"{h['tipo']} · {med['nombre']}", c.state_pill(h["estado"]),
+                    f"{h['tipo']} · {h['medico']}", c.state_pill(h["estado"]),
                 ))
-            c.rows(filas)
+            if filas:
+                c.rows(filas)
+            else:
+                c.note(f"{pac['nombre']} no tiene citas registradas.")
 
 with tab_ingresos:
-    anio = st.selectbox("Año", ["2026"], label_visibility="collapsed")
+    anio = st.selectbox("Año", [str(d.HOY.year)], label_visibility="collapsed")
     st.write("")
     with st.container(border=True):
         c.section("Consolidado mensual", f"año {anio}")
-        facturado = sum(m[2] for m in d.INGRESOS_MENSUALES)
-        recaudado = sum(m[3] for m in d.INGRESOS_MENSUALES)
+        facturado = sum(m[2] for m in d.ingresos_mensuales())
+        recaudado = sum(m[3] for m in d.ingresos_mensuales())
         k = st.columns(3)
         k[0].markdown(c.kpi("Facturado", d.dinero(facturado), "servicios adicionales", "receipt"), unsafe_allow_html=True)
         k[1].markdown(c.kpi("Recaudado", d.dinero(recaudado), "efectivamente cobrado", "trend", "ok"), unsafe_allow_html=True)
@@ -77,7 +79,7 @@ with tab_ingresos:
             f'<div style="width:120px;text-align:right">{encabezado[3]}</div></div>',
             unsafe_allow_html=True,
         )
-        for mes, cant, fact, rec in d.INGRESOS_MENSUALES:
+        for mes, cant, fact, rec in d.ingresos_mensuales():
             st.markdown(
                 f'<div class="sv-row"><div class="sv-strong" style="flex:1">{c.esc(mes)}</div>'
                 f'<div style="width:90px;text-align:right">{cant}</div>'
