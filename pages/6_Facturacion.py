@@ -36,10 +36,14 @@ with col_izq:
             serv_name = st.selectbox("Servicio", [s["nombre"] for s in d.servicios() if s["activo"]])
             serv = next(s for s in d.servicios() if s["nombre"] == serv_name)
             h1, h2 = st.columns(2)
-            h1.number_input("Cantidad", min_value=1, value=1)
+            cantidad = h1.number_input("Cantidad", min_value=1, value=1)
             h2.text_input("Valor unitario", value=d.dinero(serv["tarifa"]), disabled=True)
             if st.form_submit_button("Cargar a la cuenta", type="primary", use_container_width=True):
-                st.success(f"{serv_name} cargado. Se incluirá en la factura.")
+                try:
+                    d.cargar_servicio(fac["id"], serv_name, cantidad)
+                    st.success(f"{serv_name} cargado a la cuenta. Se incluirá en la factura.")
+                except ValueError as exc:
+                    st.error(str(exc))
 
     with st.container(border=True):
         c.section("Servicios cargados hoy")
@@ -87,9 +91,17 @@ with col_fact:
             ref = st.text_input("Referencia (opcional)")
             if st.form_submit_button("Registrar pago", type="primary", use_container_width=True):
                 if valor >= saldo:
-                    st.success(f"Pago registrado con {medio}. Factura pagada.")
+                    try:
+                        d.registrar_pago(fac["numero_factura"], medio, float(valor), ref or None)
+                        st.success(f"Pago registrado con {medio}. Factura pagada.")
+                    except ValueError as exc:
+                        st.error(str(exc))
                 elif valor > 0:
-                    st.warning(f"Pago parcial. Quedan {d.dinero(saldo - valor)} pendientes; registre la deuda.")
+                    try:
+                        d.registrar_pago(fac["numero_factura"], medio, float(valor), ref or None)
+                        st.warning(f"Pago parcial. Quedan {d.dinero(saldo - valor)} pendientes; registre la deuda.")
+                    except ValueError as exc:
+                        st.error(str(exc))
                 else:
                     st.error("Ingrese un valor mayor que cero.")
 

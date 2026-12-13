@@ -49,6 +49,10 @@ with col_form, st.container(border=True):
             if not nombre.strip() or tarifa <= 0:
                 st.error("Nombre y tarifa mayor que cero son obligatorios.")
             else:
-                st.success(f"Servicio «{nombre}» guardado.")
+                try:
+                    d.crear_servicio(nombre.strip(), "", float(tarifa), categoria)
+                    st.success(f"Servicio «{nombre}» guardado.")
+                except ValueError as exc:
+                    st.error(str(exc))
     c.note("Si un servicio ya tiene cargos registrados, solo puede desactivarse. "
            "Los cambios de tarifa aplican únicamente a cargos futuros.")

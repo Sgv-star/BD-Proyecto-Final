@@ -98,17 +98,17 @@ with tab_registrar:
                 st.markdown('<div class="sv-eyebrow" style="margin-top:.6rem">Datos de afiliación</div>',
                             unsafe_allow_html=True)
                 a1, a2, a3, a4 = st.columns(4)
-                a1.selectbox("Aseguradora", [x["razon_social"] for x in d.aseguradoras() if x["activa"]])
-                a2.text_input("Número de afiliación")
-                a3.selectbox("Régimen", ["Contributivo", "Subsidiado"])
-                a4.selectbox("Tipo de afiliación", ["Cotizante", "Beneficiario"])
-                st.number_input("Valor de copago", min_value=0, step=1000, value=12000)
+                aseguradora = a1.selectbox("Aseguradora", [x["razon_social"] for x in d.aseguradoras() if x["activa"]])
+                afiliacion = a2.text_input("Número de afiliación")
+                regimen = a3.selectbox("Régimen", ["Contributivo", "Subsidiado"])
+                tipo_afiliacion = a4.selectbox("Tipo de afiliación", ["Cotizante", "Beneficiario"])
+                copago = st.number_input("Valor de copago", min_value=0, step=1000, value=12000)
             elif categoria == "Convenio":
                 st.markdown('<div class="sv-eyebrow" style="margin-top:.6rem">Datos del convenio</div>',
                             unsafe_allow_html=True)
                 v1, v2 = st.columns(2)
-                v1.selectbox("Convenio", [x["empresa"] for x in d.convenios()])
-                v2.text_input("Código de empleado")
+                convenio = v1.selectbox("Convenio", [x["empresa"] for x in d.convenios()])
+                codigo_empleado = v2.text_input("Código de empleado")
 
             if st.form_submit_button("Guardar paciente", type="primary", use_container_width=True):
                 if not num_doc or not nombre:
@@ -116,4 +116,29 @@ with tab_registrar:
                 elif d.paciente_por_doc(num_doc):
                     st.error("Ya existe un paciente con ese documento.")
                 else:
-                    st.success("Paciente registrado correctamente.")
+                    try:
+                        telefonos_lista = [t.strip() for t in (telefonos or "").split(",") if t.strip()]
+                        kwargs = dict(
+                            tipo_doc=tipo_doc, numero_documento=num_doc, nombre=nombre,
+                            nacimiento=nacimiento, genero=genero, ciudad=ciudad,
+                            categoria=categoria, email=email or None, telefonos=telefonos_lista,
+                        )
+                        if categoria == "Afiliado":
+                            kwargs.update(
+                                numero_afiliacion=afiliacion,
+                                tipo_afiliacion=tipo_afiliacion,
+                                regimen=regimen,
+                                id_aseguradora=next(a["id"] for a in d.aseguradoras() if a["razon_social"] == aseguradora),
+                                copago=int(copago),
+                            )
+                        elif categoria == "Convenio":
+                            kwargs.update(
+                                codigo_empleado=codigo_empleado,
+                                id_convenio=next(c["id"] for c in d.convenios() if c["empresa"] == convenio),
+                            )
+                        pid = d.registrar_paciente(**kwargs)
+                        st.success(f"Paciente registrado correctamente (ID {pid}).")
+                    except ValueError as exc:
+                        st.error(str(exc))
+                    except StopIteration:
+                        st.error("No se encontró la referencia seleccionada (aseguradora/convenio).")

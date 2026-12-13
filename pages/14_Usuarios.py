@@ -49,5 +49,10 @@ with col_form, st.container(border=True):
             if not usuario.strip():
                 st.error("El usuario es obligatorio.")
             else:
-                st.success(f"Usuario «{usuario}» creado con rol {rol}. La contraseña se almacena cifrada.")
+                try:
+                    emp = next(p for p in d.personal() if p["nombre"] == empleado)
+                    d.crear_usuario(emp["id"], usuario.strip(), clave, rol)
+                    st.success(f"Usuario «{usuario}» creado con rol {rol}. La contraseña se almacena cifrada.")
+                except ValueError as exc:
+                    st.error(str(exc))
     c.note("Al desactivar un usuario, su acceso queda denegado aunque conozca la contraseña.")

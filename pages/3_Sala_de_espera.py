@@ -43,13 +43,23 @@ with col_llegada, st.container(border=True):
     c.rows(filas)
     st.write("")
     opciones = [f"{x['hora']} · {d.paciente(x['paciente_id'])['nombre']}" for x in d.citas_hoy() if x["estado"] == "programada"]
-    st.selectbox("Registrar llegada de",
+    llegada_sel = st.selectbox("Registrar llegada de",
                  opciones or ["No hay citas programadas pendientes"],
                  label_visibility="collapsed")
     if st.button("Registrar llegada", type="primary", use_container_width=True):
-        st.success(f"Llegada registrada a las {d.AHORA:%H:%M}. La cita pasó a «en curso».")
-        c.note("Si la cita está cancelada, es de otra fecha o la llegada ya fue registrada, "
-               "el sistema impide el cambio y muestra el motivo.")
+        citas_prog = [x for x in d.citas_hoy() if x["estado"] == "programada"]
+        cita_sel = next((x for x in citas_prog
+                         if f"{x['hora']} · {d.paciente(x['paciente_id'])['nombre']}" == llegada_sel), None)
+        if not cita_sel:
+            st.error("No hay cita seleccionada.")
+        else:
+            try:
+                d.registrar_llegada(cita_sel["id"])
+                st.success(f"Llegada registrada a las {d.AHORA:%H:%M}. La cita pasó a «en curso».")
+                c.note("Si la cita está cancelada, es de otra fecha o la llegada ya fue registrada, "
+                       "el sistema impide el cambio y muestra el motivo.")
+            except ValueError as exc:
+                st.error(str(exc))
 
 # ---------------------------------------------------------------- Sin cita
 with col_turno, st.container(border=True):
@@ -60,10 +70,27 @@ with col_turno, st.container(border=True):
         prioridad = st.radio("Prioridad", ["Normal", "Alta (urgencias)"], horizontal=True)
         crear = st.form_submit_button("Asignar turno", type="primary", use_container_width=True)
     if crear:
-        if d.paciente_por_doc(doc):
-            st.success("Turno asignado. El paciente pasa a la cola de espera.")
+        pac = d.paciente_por_doc(doc)
+        if not pac:
+            st.error("Paciente no registrado. Regístrelo en «Pacientes».")
         else:
-            st.error("No hay disponibilidad de médicos o el paciente no existe.")
+            try:
+                meds = d.disponibles(tipo, d.HOY)
+                if not meds:
+                    st.error("Sin médicos disponibles para este tipo de consulta hoy.")
+                else:
+                    m = meds[0]
+                    id_at = d.asignar_turno(
+                        paciente_id=pac["id"],
+                        medico_id=m["id"],
+                        tipo_consulta_nombre=tipo,
+                        especialidad_nombre=None,
+                        prioridad=prioridad,
+                        motivo=None,
+                    )
+                    st.success(f"Turno asignado. {pac['nombre']} pasa a la cola de espera con {m['nombre']}.")
+            except ValueError as exc:
+                st.error(str(exc))
 
     st.write("")
     c.section("Cola de turnos")

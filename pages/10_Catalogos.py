@@ -34,10 +34,16 @@ with tab_esp:
             nombre = st.text_input("Nombre", placeholder="Debe ser único")
             desc = st.text_input("Descripción")
             if st.form_submit_button("Crear especialidad", type="primary", use_container_width=True):
-                if any(nombre.strip().lower() == x["nombre"].lower() for x in d.especialidades()):
+                if not nombre.strip():
+                    st.error("El nombre es obligatorio.")
+                elif any(nombre.strip().lower() == x["nombre"].lower() for x in d.especialidades()):
                     st.error("Ya existe una especialidad con ese nombre.")
                 else:
-                    st.success("Especialidad creada.")
+                    try:
+                        d.crear_especialidad(nombre.strip(), desc.strip())
+                        st.success("Especialidad creada.")
+                    except ValueError as exc:
+                        st.error(str(exc))
         c.note("Una especialidad con médicos asociados solo puede desactivarse, no eliminarse.")
 
 with tab_aseg:
@@ -54,12 +60,26 @@ with tab_aseg:
         st.write("")
         with st.form("aseg", border=False):
             g = st.columns(3)
-            g[0].text_input("Razón social")
-            g[1].text_input("NIT")
-            g[2].number_input("Cobertura %", 0, 100, 80)
-            st.text_input("Teléfono de contacto")
+            razon_s = g[0].text_input("Razón social")
+            nit_s = g[1].text_input("NIT")
+            cobertura_s = g[2].number_input("Cobertura %", 0, 100, 80)
+            telefono_s = st.text_input("Teléfono de contacto")
+            copago_s = st.number_input("Valor de copago", min_value=0, step=1000, value=15000)
             if st.form_submit_button("Agregar aseguradora", type="primary", use_container_width=True):
-                st.success("Aseguradora agregada.")
+                if not razon_s.strip() or not nit_s.strip():
+                    st.error("Razón social y NIT son obligatorios.")
+                else:
+                    try:
+                        d.crear_aseguradora(
+                            nit=nit_s.strip(),
+                            razon_social=razon_s.strip(),
+                            cobertura=float(cobertura_s),
+                            copago=float(copago_s),
+                            telefono=telefono_s.strip() or None,
+                        )
+                        st.success("Aseguradora agregada.")
+                    except ValueError as exc:
+                        st.error(str(exc))
 
 with tab_medios:
     with st.container(border=True):
@@ -68,7 +88,14 @@ with tab_medios:
                     unsafe_allow_html=True)
         st.write("")
         g = st.columns([2, 1])
-        g[0].text_input("Nuevo medio de pago", placeholder="Ej. Daviplata")
+        medio_nombre = g[0].text_input("Nuevo medio de pago", placeholder="Ej. Daviplata")
         g[1].write("")
         if g[1].button("Agregar", type="primary", use_container_width=True):
-            st.success("Medio de pago agregado al catálogo.")
+            if not medio_nombre.strip():
+                st.error("El nombre es obligatorio.")
+            else:
+                try:
+                    d.crear_medio_pago(medio_nombre.strip())
+                    st.success("Medio de pago agregado al catálogo.")
+                except ValueError as exc:
+                    st.error(str(exc))

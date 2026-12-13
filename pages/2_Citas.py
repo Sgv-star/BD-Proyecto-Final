@@ -41,7 +41,21 @@ with tab_nueva:
             elif not medicos:
                 st.error("Sin médicos disponibles para esa especialidad.")
             else:
-                st.success(f"Cita programada: {pac['nombre']} · {tipo} con {medico} el {d.fecha_es(fecha)} a las {hora}.")
+                try:
+                    m = next(x for x in d._medicos() if x["nombre"] == medico)
+                    id_at = d.agendar_cita(
+                        paciente_id=pac["id"],
+                        medico_id=m["id"],
+                        tipo_consulta_nombre=tipo,
+                        especialidad_nombre=esp,
+                        fecha=fecha,
+                        hora=hora,
+                        canal=canal,
+                        motivo=None,
+                    )
+                    st.success(f"Cita agendada (ID {id_at}): {pac['nombre']} · {tipo} con {medico} el {d.fecha_es(fecha)} a las {hora}.")
+                except ValueError as exc:
+                    st.error(str(exc))
 
     with col_resumen:
         with st.container(border=True):
@@ -77,15 +91,33 @@ with tab_semana:
         c.section("Cancelar o reprogramar", "requiere motivo")
         citas_prog = [x for x in d.citas_semana() if x["estado"] == "por llegar"]
         etiquetas = [f"{d.fecha_es(x['fecha'])} {x['hora']} · {d.paciente(x['paciente_id'])['nombre']}" for x in citas_prog]
-        st.selectbox("Cita", etiquetas or ["Sin citas programadas en la semana"])
+        cita_etiqueta = st.selectbox("Cita", etiquetas or ["Sin citas programadas en la semana"])
         accion = st.radio("Acción", ["Cancelar", "Reprogramar"], horizontal=True)
         motivo = st.text_input("Motivo", placeholder="Obligatorio para cancelar")
         nueva_fecha = st.date_input("Nueva fecha", value=d.HOY, key="rep") if accion == "Reprogramar" else None
+        hora_nueva = st.selectbox("Nueva hora", d.slots_del_dia(nueva_fecha or d.HOY)) if accion == "Reprogramar" else None
         if st.button("Aplicar cambio", type="primary"):
-            if accion == "Cancelar" and not motivo.strip():
-                st.error("El motivo de cancelación es obligatorio.")
+            citas_prog = [x for x in d.citas_semana() if x["estado"] == "por llegar"]
+            if not citas_prog:
+                st.error("No hay citas programadas para modificar.")
             else:
-                st.success("Cambio registrado. El horario anterior quedó libre.")
+                cita_sel = next((x for x in citas_prog
+                                 if f"{d.fecha_es(x['fecha'])} {x['hora']} · {d.paciente(x['paciente_id'])['nombre']}"
+                                 == cita_etiqueta), None)
+                if not cita_sel:
+                    st.error("Seleccione una cita válida.")
+                elif accion == "Cancelar" and not motivo.strip():
+                    st.error("El motivo de cancelación es obligatorio.")
+                else:
+                    try:
+                        if accion == "Cancelar":
+                            d.cancelar_cita(cita_sel["id"], motivo.strip())
+                            st.success(f"Cita cancelada (motivo: {motivo}).")
+                        else:
+                            d.reprogramar_cita(cita_sel["id"], nueva_fecha, hora_nueva)
+                            st.success(f"Cita reprogramada para {d.fecha_es(nueva_fecha)} a las {hora_nueva}.")
+                    except ValueError as exc:
+                        st.error(str(exc))
 
 # ---------------------------------------------------------------- Historial
 with tab_historial:

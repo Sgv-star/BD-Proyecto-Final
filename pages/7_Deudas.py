@@ -4,6 +4,7 @@ import streamlit as st
 
 from app import auth
 from app.data import repo
+from app.data import db
 from app.ui.layout import datos_pendientes
 
 d = datos_pendientes(repo)
@@ -62,20 +63,40 @@ with col_acciones:
     with st.container(border=True):
         c.section("Registrar abono")
         etiquetas = {f"{dd['factura']} · {d.paciente(dd['paciente_id'])['nombre']}": dd for dd, _ in lista}
-        st.selectbox("Deuda", list(etiquetas) or ["Sin deudas registradas"])
+        sel = st.selectbox("Deuda", list(etiquetas) or ["Sin deudas registradas"])
         monto = st.number_input("Valor del abono", min_value=0, value=20000, step=5000)
         if st.button("Registrar abono", type="primary", use_container_width=True):
-            objetivo = etiquetas[sel]
-            if monto >= objetivo["saldo"]:
-                st.success("Deuda saldada.")
+            if sel not in etiquetas:
+                st.error("No hay deudas registradas.")
             else:
-                st.info(f"Abono registrado. Nuevo saldo: {d.dinero(objetivo['saldo'] - monto)}.")
+                objetivo = etiquetas[sel]
+                try:
+                    nro = db.consulta_uno(
+                        "SELECT numero_factura FROM deuda WHERE id_deuda = %s",
+                        (objetivo["id"],),
+                    )["numero_factura"]
+                    d.registrar_abono(nro, float(monto), "Efectivo", "ABONO")
+                    if monto >= objetivo["saldo"]:
+                        st.success("Deuda saldada.")
+                    else:
+                        st.info(f"Abono registrado. Nuevo saldo: {d.dinero(objetivo['saldo'] - monto)}.")
+                except ValueError as exc:
+                    st.error(str(exc))
 
     with st.container(border=True):
         c.section("Asociar codeudor")
-        st.selectbox("Deuda vigente",
-                     [f"{dd['factura']}" for dd, e in lista if e != "Saldada"]
-                     or ["Sin deudas vigentes"])
-        codeudor = st.selectbox("Codeudor", [p["nombre"] for p in d._pacientes_detalle()])
+        deudas_vig = [f"{dd['factura']}" for dd, e in lista if e != "Saldada"]
+        factura_sel = st.selectbox("Deuda vigente", deudas_vig or ["Sin deudas vigentes"])
+        codeudor_nombre = st.selectbox("Codeudor", [p["nombre"] for p in d._pacientes_detalle()])
         if st.button("Asociar codeudor", use_container_width=True):
-            st.success(f"{codeudor} asociado como codeudor.")
+            if factura_sel not in deudas_vig:
+                st.error("No hay deudas vigentes.")
+            else:
+                try:
+                    # Buscar el paciente de la factura y el codeudor por nombre
+                    deuda_sel = next(dd for dd, e in lista if dd["factura"] == factura_sel)
+                    codeudor = next(p for p in d._pacientes_detalle() if p["nombre"] == codeudor_nombre)
+                    d.asociar_codeudor(deuda_sel["paciente_id"], codeudor["id"])
+                    st.success(f"{codeudor_nombre} asociado como codeudor de la factura {factura_sel}.")
+                except ValueError as exc:
+                    st.error(str(exc))

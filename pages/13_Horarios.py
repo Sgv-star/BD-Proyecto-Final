@@ -43,6 +43,12 @@ with col_form, st.container(border=True):
             if inicio >= fin:
                 st.error("La hora de inicio debe ser anterior a la hora de fin.")
             else:
-                st.success(f"Bloque {dia} {inicio:%H:%M}–{fin:%H:%M} guardado.")
+                try:
+                    m = next(x for x in d._medicos() if x["nombre"] == medico)
+                    nro = len(m["bloques"]) + 1
+                    d.agregar_bloque(m["id"], nro, dia, inicio, fin)
+                    st.success(f"Bloque {dia} {inicio:%H:%M}–{fin:%H:%M} guardado.")
+                except ValueError as exc:
+                    st.error(str(exc))
     c.note("Si el bloque se solapa con otro del mismo médico, o se elimina uno con citas "
            "programadas, el sistema lo rechaza o avisa de las citas afectadas.")

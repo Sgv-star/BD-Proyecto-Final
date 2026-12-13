@@ -481,6 +481,625 @@ def motivos_cancelacion(desde: date | None = None, hasta: date | None = None) ->
     raise NotImplementedError("motivos_cancelacion(): falta la consulta de motivos")
 
 
+# ---------------------------------------------------------------- Escritura (INSERT/UPDATE/DELETE)
+# Todas las sentencias de escritura viven aqui. Las pantallas solo llaman a estas
+# funciones; nunca escriben SQL directamente (regla del proyecto).
+
+
+def _nombre_partes(nombre_completo: str) -> tuple[str, str | None, str, str | None]:
+    """Divide un nombre completo en (primer, segundo, primer_apellido, segundo_apellido)."""
+    partes = [p for p in str(nombre_completo or "").split() if p]
+    if not partes:
+        raise ValueError("El nombre no puede estar vacio.")
+    if len(partes) == 1:
+        return partes[0], None, "", None
+    if len(partes) == 2:
+        return partes[0], None, partes[1], None
+    if len(partes) == 3:
+        return partes[0], partes[1], partes[2], None
+    return partes[0], partes[1], partes[2], " ".join(partes[3:])
+
+
+def _id_estado(nombre_estado: str) -> int:
+    fila = db.consulta_uno(
+        "SELECT id_estado FROM estado_atencion WHERE nombre = %s", (nombre_estado,)
+    )
+    if not fila:
+        raise ValueError(f"Estado de atencion no encontrado: {nombre_estado}")
+    return fila["id_estado"]
+
+
+def _id_tipo_consulta(nombre_tipo: str) -> int:
+    fila = db.consulta_uno(
+        "SELECT id_consulta FROM tipo_consulta WHERE nombre = %s", (nombre_tipo,)
+    )
+    if not fila:
+        raise ValueError(f"Tipo de consulta no encontrado: {nombre_tipo}")
+    return fila["id_consulta"]
+
+
+def _id_especialidad(nombre_esp: str) -> int:
+    fila = db.consulta_uno(
+        "SELECT id_especialidad FROM especialidad WHERE nombre = %s", (nombre_esp,)
+    )
+    if not fila:
+        raise ValueError(f"Especialidad no encontrada: {nombre_esp}")
+    return fila["id_especialidad"]
+
+
+def _id_medico_por_nombre(nombre_medico: str) -> int:
+    fila = db.consulta_uno(
+        "SELECT m.id_personal FROM medico m "
+        "JOIN personal p ON p.id_personal = m.id_personal "
+        "WHERE CONCAT_WS(' ', p.primer_nombre, p.primer_apellido) = %s",
+        (nombre_medico,),
+    )
+    if not fila:
+        raise ValueError(f"Medico no encontrado: {nombre_medico}")
+    return fila["id_personal"]
+
+
+def _id_personal_por_nombre(nombre_completo: str) -> int:
+    fila = db.consulta_uno(
+        "SELECT id_personal FROM personal "
+        "WHERE CONCAT_WS(' ', primer_nombre, COALESCE(segundo_nombre,''), primer_apellido, COALESCE(segundo_apellido,'')) = %s",
+        (nombre_completo,),
+    )
+    if not fila:
+        raise ValueError(f"Personal no encontrado: {nombre_completo}")
+    return fila["id_personal"]
+
+
+def _id_convenio_por_empresa(empresa: str) -> int:
+    fila = db.consulta_uno(
+        "SELECT c.id_convenio FROM convenio c "
+        "JOIN empresa_convenio e ON e.nit_empresa = c.nit_empresa "
+        "WHERE e.razon_social_empresa = %s", (empresa,)
+    )
+    if not fila:
+        raise ValueError(f"Convenio no encontrado para empresa: {empresa}")
+    return fila["id_convenio"]
+
+
+def _id_aseguradora_por_razon(razon_social: str) -> int:
+    fila = db.consulta_uno(
+        "SELECT id_aseguradora FROM aseguradora WHERE razon_social = %s", (razon_social,)
+    )
+    if not fila:
+        raise ValueError(f"Aseguradora no encontrada: {razon_social}")
+    return fila["id_aseguradora"]
+
+
+def _id_categoria_servicio(nombre_cat: str) -> int:
+    fila = db.consulta_uno(
+        "SELECT id_categoria_servicio FROM categoria_servicio WHERE nombre = %s",
+        (nombre_cat,),
+    )
+    if not fila:
+        raise ValueError(f"Categoria de servicio no encontrada: {nombre_cat}")
+    return fila["id_categoria_servicio"]
+
+
+def _id_servicio_por_nombre(nombre_servicio: str) -> int:
+    fila = db.consulta_uno(
+        "SELECT id_servicio FROM servicio_adicional WHERE nombre = %s",
+        (nombre_servicio,),
+    )
+    if not fila:
+        raise ValueError(f"Servicio no encontrado: {nombre_servicio}")
+    return fila["id_servicio"]
+
+
+def _id_medio_pago_por_nombre(nombre_medio: str) -> int:
+    fila = db.consulta_uno(
+        "SELECT id_medio_pago FROM medio_pago WHERE nombre = %s", (nombre_medio,)
+    )
+    if not fila:
+        raise ValueError(f"Medio de pago no encontrado: {nombre_medio}")
+    return fila["id_medio_pago"]
+
+
+def _canal_db(canal: str) -> str:
+    """Mapea el canal de la UI al valor admitido por la DB (presencial/telefonico/web)."""
+    return {
+        "Presencial": "presencial",
+        "Telefono": "telefonico",
+        "Telefonón": "telefonico",
+        "WhatsApp": "web",
+    }.get(canal, "presencial")
+
+
+def _numero_turno_siguiente() -> int:
+    """Devuelve el siguiente numero de turno para hoy (1, 2, ...)."""
+    fila = db.consulta_uno(
+        "SELECT COALESCE(MAX(t.numero_turno), 0) + 1 AS n "
+        "FROM turno t JOIN atencion_medica am ON am.id_atencion = t.id_atencion "
+        "WHERE am.fecha_atencion = CURRENT_DATE"
+    )
+    return int(fila["n"])
+
+
+# ---------------------------------------------------------------- Pacientes (escritura)
+def registrar_paciente(
+    tipo_doc: str,
+    numero_documento: str,
+    nombre: str,
+    nacimiento,
+    genero: str,
+    ciudad: str,
+    categoria: str,
+    email: str | None = None,
+    telefonos: list[str] | None = None,
+    # Datos de afiliado
+    numero_afiliacion: str | None = None,
+    tipo_afiliacion: str | None = None,
+    regimen: str | None = None,
+    id_aseguradora: int | None = None,
+    copago: float | None = None,
+    # Datos de convenio
+    codigo_empleado: str | None = None,
+    id_convenio: int | None = None,
+) -> int:
+    """Registra un paciente nuevo y devuelve su id_paciente.
+
+    Inserta en `paciente` y en la tabla de categoria correspondiente
+    (afiliado / particular / paciente_convenio), además de los teléfonos.
+    """
+    p1, p2, p_a1, p_a2 = _nombre_partes(nombre)
+    sexo = {"Femenino": "F", "Masculino": "M", "Otro": "O"}.get(genero, "O")
+
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO paciente
+                    (tipo_documento, numero_documento, primer_nombre, segundo_nombre,
+                     primer_apellido, segundo_apellido, nacimiento, sexo, correo,
+                     municipio, fecha_registro)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_DATE)
+                RETURNING id_paciente
+                """,
+                (tipo_doc, numero_documento, p1, p2, p_a1, p_a2, nacimiento, sexo,
+                 email or None, ciudad),
+            )
+            id_paciente = cur.fetchone()["id_paciente"]
+
+            if categoria == "Afiliado":
+                if not (numero_afiliacion and tipo_afiliacion and regimen and id_aseguradora):
+                    raise ValueError("Faltan datos de afiliación.")
+                cur.execute(
+                    """
+                    INSERT INTO afiliado
+                        (id_paciente, numero_afiliacion, tipo_afiliacion, regimen,
+                         fecha_afiliacion, id_aseguradora)
+                    VALUES (%s, %s, %s, %s, CURRENT_DATE, %s)
+                    """,
+                    (id_paciente, numero_afiliacion, tipo_afiliacion, regimen, id_aseguradora),
+                )
+            elif categoria == "Convenio":
+                if not (codigo_empleado and id_convenio):
+                    raise ValueError("Faltan datos del convenio.")
+                cur.execute(
+                    """
+                    INSERT INTO paciente_convenio
+                        (id_paciente, codigo_empleado, fecha_vinculacion, id_convenio)
+                    VALUES (%s, %s, CURRENT_DATE, %s)
+                    """,
+                    (id_paciente, codigo_empleado, id_convenio),
+                )
+            else:  # Particular
+                cur.execute(
+                    "INSERT INTO particular (id_paciente) VALUES (%s)", (id_paciente,)
+                )
+
+            for tel in (telefonos or []):
+                tel = tel.strip()
+                if tel:
+                    cur.execute(
+                        "INSERT INTO paciente_telefono (id_paciente, telefono) VALUES (%s, %s)",
+                        (id_paciente, tel),
+                    )
+
+    return id_paciente
+
+
+# ---------------------------------------------------------------- Citas (escritura)
+def agendar_cita(
+    paciente_id: int,
+    medico_id: int,
+    tipo_consulta_nombre: str,
+    especialidad_nombre: str | None,
+    fecha,
+    hora: str,
+    canal: str,
+    motivo: str | None = None,
+) -> int:
+    """Crea una cita programada. Devuelve el id_atencion."""
+    id_consulta = _id_tipo_consulta(tipo_consulta_nombre)
+    id_especialidad = _id_especialidad(especialidad_nombre) if especialidad_nombre else None
+    id_estado = _id_estado("programada")
+    # Hora fin: inicio + duracion estandar del tipo
+    dur = DURACION_TIPO.get(tipo_consulta_nombre, 30)
+    h_inicio = datetime.strptime(hora, "%H:%M").time()
+    h_fin = (datetime.combine(date.today(), h_inicio) + timedelta(minutes=dur)).time()
+
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO atencion_medica
+                    (fecha_atencion, hora_inicio, hora_fin, motivo_consulta,
+                     id_paciente, id_medico, id_consulta, id_especialidad, id_estado)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id_atencion
+                """,
+                (fecha, h_inicio, h_fin, motivo, paciente_id, medico_id,
+                 id_consulta, id_especialidad, id_estado),
+            )
+            id_atencion = cur.fetchone()["id_atencion"]
+            cur.execute(
+                "INSERT INTO cita (id_atencion, canal_agendamiento) VALUES (%s, %s)",
+                (id_atencion, _canal_db(canal)),
+            )
+    return id_atencion
+
+
+def cancelar_cita(atencion_id: int, motivo: str) -> int:
+    """Marca una cita como cancelada con su motivo. Devuelve filas afectadas."""
+    id_estado = _id_estado("cancelada")
+    return db.ejecutar(
+        """
+        UPDATE atencion_medica
+        SET id_estado = %s, motivo_cancelacion = %s
+        WHERE id_atencion = %s
+        """,
+        (id_estado, motivo, atencion_id),
+    )
+
+
+def reprogramar_cita(atencion_id: int, fecha, hora: str) -> int:
+    """Cambia fecha y hora de una cita programada. Devuelve filas afectadas."""
+    h_inicio = datetime.strptime(hora, "%H:%M").time()
+    h_fin = (datetime.combine(date.today(), h_inicio) + timedelta(minutes=30)).time()
+    return db.ejecutar(
+        """
+        UPDATE atencion_medica
+        SET fecha_atencion = %s, hora_inicio = %s, hora_fin = %s
+        WHERE id_atencion = %s
+        """,
+        (fecha, h_inicio, h_fin, atencion_id),
+    )
+
+
+# ---------------------------------------------------------------- Sala de espera (escritura)
+def registrar_llegada(atencion_id: int) -> int:
+    """Pasa una cita programada a 'en curso'. Devuelve filas afectadas."""
+    id_estado = _id_estado("en curso")
+    return db.ejecutar(
+        "UPDATE atencion_medica SET id_estado = %s WHERE id_atencion = %s",
+        (id_estado, atencion_id),
+    )
+
+
+def asignar_turno(
+    paciente_id: int,
+    medico_id: int,
+    tipo_consulta_nombre: str,
+    especialidad_nombre: str | None,
+    prioridad: str,
+    motivo: str | None = None,
+) -> int:
+    """Crea un turno sin cita (atencion_medica + turno). Devuelve id_atencion."""
+    id_consulta = _id_tipo_consulta(tipo_consulta_nombre)
+    id_especialidad = _id_especialidad(especialidad_nombre) if especialidad_nombre else None
+    id_estado = _id_estado("en espera")
+    ahora = datetime.now().time()
+
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO atencion_medica
+                    (fecha_atencion, hora_inicio, motivo_consulta,
+                     id_paciente, id_medico, id_consulta, id_especialidad, id_estado)
+                VALUES (CURRENT_DATE, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id_atencion
+                """,
+                (ahora, motivo, paciente_id, medico_id, id_consulta, id_especialidad, id_estado),
+            )
+            id_atencion = cur.fetchone()["id_atencion"]
+            numero = _numero_turno_siguiente()
+            cur.execute(
+                "INSERT INTO turno (id_atencion, numero_turno, prioridad, hora_llegada) "
+                "VALUES (%s, %s, %s, %s)",
+                (id_atencion, numero, "urgente" if prioridad.startswith("Alta") else "normal", ahora),
+            )
+    return id_atencion
+
+
+# ---------------------------------------------------------------- Facturacion (escritura)
+def cargar_servicio(atencion_id: int, servicio_nombre: str, cantidad: int,
+                    valor_unitario: float | None = None) -> int:
+    """Registra un cargo de servicio adicional a una atencion. Devuelve numero_cargo."""
+    id_servicio = _id_servicio_por_nombre(servicio_nombre)
+    if valor_unitario is None:
+        fila = db.consulta_uno(
+            "SELECT tarifa_actual FROM servicio_adicional WHERE id_servicio = %s",
+            (id_servicio,),
+        )
+        valor_unitario = float(fila["tarifa_actual"])
+    return db.ejecutar(
+        """
+        INSERT INTO cargo_servicio
+            (fecha_cargo, hora_cargo, cantidad, valor_unitario, id_atencion, id_servicio)
+        VALUES (CURRENT_DATE, CURRENT_TIME, %s, %s, %s, %s)
+        """,
+        (cantidad, valor_unitario, atencion_id, id_servicio),
+    )
+
+
+def registrar_pago(numero_factura: int, medio_pago_nombre: str, valor_pagado: float,
+                   referencia: str | None = None) -> int:
+    """Registra un pago y actualiza el estado de la factura. Devuelve numero_pago."""
+    id_medio = _id_medio_pago_por_nombre(medio_pago_nombre)
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO pago
+                    (fecha_pago, hora_pago, valor_pagado, referencia,
+                     numero_factura, id_medio_pago)
+                VALUES (CURRENT_DATE, CURRENT_TIME, %s, %s, %s, %s)
+                RETURNING numero_pago
+                """,
+                (valor_pagado, referencia, numero_factura, id_medio),
+            )
+            numero_pago = cur.fetchone()["numero_pago"]
+            # Recalcular pagado total y estado
+            cur.execute(
+                "SELECT COALESCE(SUM(valor_pagado), 0) AS total_pagado FROM pago WHERE numero_factura = %s",
+                (numero_factura,),
+            )
+            total_pagado = float(cur.fetchone()["total_pagado"])
+            cur.execute(
+                "SELECT valor_consulta - valor_descuento + total_servicios AS total FROM factura WHERE numero_factura = %s",
+                (numero_factura,),
+            )
+            total = float(cur.fetchone()["total"])
+            if total_pagado >= total:
+                estado = "pagada"
+            elif total_pagado > 0:
+                estado = "parcial"
+            else:
+                estado = "pendiente"
+            cur.execute(
+                "UPDATE factura SET estado_pago = %s WHERE numero_factura = %s",
+                (estado, numero_factura),
+            )
+    return numero_pago
+
+
+# ---------------------------------------------------------------- Deudas (escritura)
+def registrar_abono(numero_factura: int, valor: float,
+                    medio_pago_nombre: str = "Efectivo",
+                    referencia: str | None = None) -> int:
+    """Registra un abono a una factura/deuda. Devuelve numero_pago."""
+    return registrar_pago(numero_factura, medio_pago_nombre, valor, referencia)
+
+
+def asociar_codeudor(paciente_id: int, codeudor_id: int) -> int:
+    """Asigna un codeudor a un paciente. Devuelve filas afectadas."""
+    return db.ejecutar(
+        "UPDATE paciente SET id_codeudor = %s WHERE id_paciente = %s",
+        (codeudor_id, paciente_id),
+    )
+
+
+# ---------------------------------------------------------------- Tarifas (escritura)
+def actualizar_tarifa(tipo_consulta_nombre: str, nuevo_costo: float) -> int:
+    """Actualiza el costo vigente de un tipo de consulta. Devuelve filas afectadas."""
+    if nuevo_costo <= 0:
+        raise ValueError("El costo debe ser mayor que cero.")
+    return db.ejecutar(
+        "UPDATE tipo_consulta SET costo_actual = %s WHERE nombre = %s",
+        (nuevo_costo, tipo_consulta_nombre),
+    )
+
+
+# ---------------------------------------------------------------- Convenios (escritura)
+def crear_convenio(
+    nit_empresa: str,
+    razon_social_empresa: str,
+    porcentaje_descuento: float,
+    beneficios: str,
+    fecha_inicio,
+    fecha_fin,
+    id_administrativo: int,
+) -> int:
+    """Crea una empresa y su convenio. Devuelve id_convenio."""
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                "INSERT INTO empresa_convenio (nit_empresa, razon_social_empresa) VALUES (%s, %s)",
+                (nit_empresa, razon_social_empresa),
+            )
+            cur.execute(
+                """
+                INSERT INTO convenio
+                    (nit_empresa, porcentaje_descuento, beneficios,
+                     fecha_inicio, fecha_fin, id_administrativo)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id_convenio
+                """,
+                (nit_empresa, porcentaje_descuento, beneficios,
+                 fecha_inicio, fecha_fin, id_administrativo),
+            )
+            return cur.fetchone()["id_convenio"]
+
+
+# ---------------------------------------------------------------- Catalogos (escritura)
+def crear_especialidad(nombre: str, descripcion: str) -> int:
+    """Crea una especialidad. Devuelve id_especialidad."""
+    return _insert_returning(
+        "INSERT INTO especialidad (nombre, descripcion) VALUES (%s, %s) RETURNING id_especialidad",
+        (nombre, descripcion),
+    )
+
+
+def _insert_returning(sql: str, params: tuple) -> int:
+    fila = db.consulta_uno(sql, params)
+    if not fila:
+        return 0
+    clave = next(iter(fila))
+    return int(fila[clave])
+
+
+def crear_aseguradora(
+    nit: str, razon_social: str, cobertura: float, copago: float,
+    telefono: str | None = None,
+) -> int:
+    """Crea una aseguradora y su telefono de contacto. Devuelve id_aseguradora."""
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO aseguradora
+                    (nit, razon_social, porcentaje_cobertura, valor_copago)
+                VALUES (%s, %s, %s, %s) RETURNING id_aseguradora
+                """,
+                (nit, razon_social, cobertura, copago),
+            )
+            id_aseg = cur.fetchone()["id_aseguradora"]
+            if telefono:
+                cur.execute(
+                    "INSERT INTO aseguradora_telefono (id_aseguradora, telefono_contacto) VALUES (%s, %s)",
+                    (id_aseg, telefono),
+                )
+            return id_aseg
+
+
+def crear_medio_pago(nombre: str, descripcion: str | None = None) -> int:
+    """Crea un medio de pago. Devuelve id_medio_pago."""
+    return _insert_returning(
+        "INSERT INTO medio_pago (nombre, descripcion) VALUES (%s, %s) RETURNING id_medio_pago",
+        (nombre, descripcion),
+    )
+
+
+# ---------------------------------------------------------------- Servicios (escritura)
+def crear_servicio(nombre: str, descripcion: str, tarifa: float,
+                   categoria_nombre: str) -> int:
+    """Crea un servicio adicional. Devuelve id_servicio."""
+    id_categoria = _id_categoria_servicio(categoria_nombre)
+    return _insert_returning(
+        """
+        INSERT INTO servicio_adicional
+            (nombre, descripcion, tarifa_actual, estado, id_categoria_servicio)
+        VALUES (%s, %s, %s, 'activo', %s) RETURNING id_servicio
+        """,
+        (nombre, descripcion, tarifa, id_categoria),
+    )
+
+
+# ---------------------------------------------------------------- Personal (escritura)
+def registrar_empleado(
+    tipo_documento: str,
+    numero_documento: str,
+    nombre: str,
+    fecha_ingreso,
+    tipo_empleado: str,  # 'Medico' | 'Administrativo'
+    supervisor_nombre: str | None = None,
+    # Medico
+    registro_medico: str | None = None,
+    consultorio: str | None = None,
+    especialidades: list[str] | None = None,
+    # Administrativo
+    cargo: str | None = None,
+    nivel_acceso: str | None = None,
+    # Usuario
+    username: str | None = None,
+    password: str | None = None,
+) -> int:
+    """Registra un empleado (personal + administrativo/medico + usuario opcional)."""
+    p1, p2, p_a1, p_a2 = _nombre_partes(nombre)
+    id_supervisor = None
+    if supervisor_nombre and supervisor_nombre != "—":
+        id_supervisor = _id_personal_por_nombre(supervisor_nombre)
+
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO personal
+                    (tipo_documento, numero_documento, primer_nombre, segundo_nombre,
+                     primer_apellido, segundo_apellido, correo, fecha_ingreso,
+                     estado_laboral, id_supervisor)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'activo', %s)
+                RETURNING id_personal
+                """,
+                (tipo_documento, numero_documento, p1, p2, p_a1, p_a2,
+                 None, fecha_ingreso, id_supervisor),
+            )
+            id_personal = cur.fetchone()["id_personal"]
+
+            if tipo_empleado == "Medico":
+                cur.execute(
+                    "INSERT INTO medico (id_personal, registro_medico, consultorio) VALUES (%s, %s, %s)",
+                    (id_personal, registro_medico, consultorio),
+                )
+                for esp in (especialidades or []):
+                    id_esp = _id_especialidad(esp)
+                    cur.execute(
+                        "INSERT INTO medico_especialidad (id_medico, id_especialidad) VALUES (%s, %s)",
+                        (id_personal, id_esp),
+                    )
+            else:
+                cur.execute(
+                    "INSERT INTO administrativo (id_personal, cargo, nivel_acceso) VALUES (%s, %s, %s)",
+                    (id_personal, cargo or "Empleado", nivel_acceso or "Operativo"),
+                )
+
+            if username and password and tipo_empleado == "Administrativo":
+                from werkzeug.security import generate_password_hash
+                cur.execute(
+                    "INSERT INTO usuario_sistema (username, password_hash, estado, id_personal) "
+                    "VALUES (%s, %s, 'activo', %s)",
+                    (username, generate_password_hash(password), id_personal),
+                )
+
+    return id_personal
+
+
+# ---------------------------------------------------------------- Horarios (escritura)
+def agregar_bloque(medico_id: int, nro_bloque: int, dia_semana: str,
+                   hora_inicio, hora_fin) -> int:
+    """Agrega un bloque de horario a un medico. Devuelve id_horario."""
+    dia_map = {"Lun": "lunes", "Mar": "martes", "Mie": "miercoles", "Jue": "jueves",
+               "Vie": "viernes", "Sab": "sabado"}
+    dia = dia_map.get(dia_semana, dia_semana.lower())
+    return _insert_returning(
+        """
+        INSERT INTO horario_medico
+            (id_medico, nro_bloque, dia_semana, hora_inicio, hora_fin, estado)
+        VALUES (%s, %s, %s, %s, %s, 'activo') RETURNING id_horario
+        """,
+        (medico_id, nro_bloque, dia, hora_inicio, hora_fin),
+    )
+
+
+# ---------------------------------------------------------------- Usuarios (escritura)
+def crear_usuario(id_personal: int, username: str, password: str, rol: str) -> int:
+    """Crea una cuenta de usuario para un administrativo. Devuelve id_usuario."""
+    from werkzeug.security import generate_password_hash
+    return _insert_returning(
+        """
+        INSERT INTO usuario_sistema (username, password_hash, estado, id_personal)
+        VALUES (%s, %s, 'activo', %s) RETURNING id_usuario
+        """,
+        (username, generate_password_hash(password), id_personal),
+    )
+
+
 def conectada() -> bool:
     """True si la base de datos responde (no requiere consulta propia)."""
     return db.estado()[0]

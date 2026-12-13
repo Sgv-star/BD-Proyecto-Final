@@ -50,5 +50,22 @@ with col_form, st.container(border=True):
         if st.form_submit_button("Guardar convenio", type="primary", use_container_width=True):
             if fin < inicio:
                 st.error("La fecha de fin no puede ser anterior a la de inicio.")
+            elif empresa == "Nueva empresa…" and (not nit or not razon):
+                st.error("NIT y razón social son obligatorios para una empresa nueva.")
             else:
-                st.success("Convenio guardado. El descuento se aplicará a los pacientes de esa empresa.")
+                try:
+                    u = auth.actual()
+                    id_emp = nit if empresa == "Nueva empresa…" else None
+                    razon_s = razon if empresa == "Nueva empresa…" else empresa
+                    d.crear_convenio(
+                        nit_empresa=id_emp or "999999999-0",
+                        razon_social_empresa=razon_s,
+                        porcentaje_descuento=float(descuento),
+                        beneficios=beneficios,
+                        fecha_inicio=inicio,
+                        fecha_fin=fin,
+                        id_administrativo=u["id"],
+                    )
+                    st.success("Convenio guardado. El descuento se aplicará a los pacientes de esa empresa.")
+                except ValueError as exc:
+                    st.error(str(exc))

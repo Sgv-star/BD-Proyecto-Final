@@ -40,4 +40,8 @@ with col_edit, st.container(border=True):
             if nuevo <= 0:
                 st.error("El costo debe ser mayor que cero.")
             else:
-                st.success(f"Tarifa de {tipo} actualizada a {d.dinero(nuevo)}. Registrado por {auth.actual()['nombre']}.")
+                try:
+                    n = d.actualizar_tarifa(tipo, float(nuevo))
+                    st.success(f"Tarifa de {tipo} actualizada a {d.dinero(nuevo)}. Registrado por {auth.actual()['nombre']}.")
+                except ValueError as exc:
+                    st.error(str(exc))

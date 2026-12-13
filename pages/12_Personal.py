@@ -53,20 +53,52 @@ with tab_nuevo:
                 st.markdown('<div class="sv-eyebrow" style="margin-top:.6rem">Datos médicos</div>',
                             unsafe_allow_html=True)
                 m1, m2, m3 = st.columns(3)
-                m1.text_input("Registro médico")
-                m2.text_input("Consultorio")
-                m3.multiselect("Especialidades", [e["nombre"] for e in d.especialidades() if e["activa"]])
+                registro_medico = m1.text_input("Registro médico")
+                consultorio = m2.text_input("Consultorio")
+                especialidades_sel = m3.multiselect("Especialidades", [e["nombre"] for e in d.especialidades() if e["activa"]])
+                cargo = None
+                nivel_acc = None
+                username = None
+                password = None
             else:
                 st.markdown('<div class="sv-eyebrow" style="margin-top:.6rem">Acceso</div>',
                             unsafe_allow_html=True)
                 a1, a2 = st.columns(2)
-                a1.text_input("Cargo")
-                a2.selectbox("Nivel de acceso", ["Operativo", "Lectura", "Total"])
+                cargo = a1.text_input("Cargo")
+                nivel_acc_map = {"Operativo": "recepcionista", "Lectura": "administrador", "Total": "direccion"}
+                nivel_acc = nivel_acc_map[a2.selectbox("Nivel de acceso", ["Operativo", "Lectura", "Total"])]
+                registro_medico = None
+                consultorio = None
+                especialidades_sel = []
+                username = st.text_input("Usuario de sistema", placeholder="usuario de ingreso")
+                password = st.text_input("Contraseña", type="password")
 
             if st.form_submit_button("Guardar empleado", type="primary", use_container_width=True):
                 if not doc or not nombre:
                     st.error("Documento y nombre son obligatorios.")
                 elif supervisor == nombre:
                     st.error("Un empleado no puede ser su propio supervisor.")
+                elif tipo == "Médico" and (not registro_medico or not consultorio):
+                    st.error("Registro médico y consultorio son obligatorios para el médico.")
+                elif tipo == "Administrativo" and (not cargo or not username or not password):
+                    st.error("Cargo, usuario y contraseña son obligatorios para el administrativo.")
                 else:
-                    st.success("Empleado registrado. La antigüedad se calcula desde la fecha de ingreso.")
+                    try:
+                        d.registrar_empleado(
+                            tipo_documento=tipo_doc,
+                            numero_documento=doc,
+                            nombre=nombre,
+                            fecha_ingreso=ingreso,
+                            tipo_empleado=tipo,
+                            supervisor_nombre=supervisor if supervisor != "—" else None,
+                            registro_medico=registro_medico,
+                            consultorio=consultorio,
+                            especialidades=especialidades_sel,
+                            cargo=cargo,
+                            nivel_acceso=nivel_acc,
+                            username=username,
+                            password=password,
+                        )
+                        st.success("Empleado registrado. La antigüedad se calcula desde la fecha de ingreso.")
+                    except ValueError as exc:
+                        st.error(str(exc))
