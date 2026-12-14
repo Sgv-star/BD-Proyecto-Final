@@ -221,19 +221,59 @@ def servicios() -> list[dict]:
 # ---------------------------------------------------------------- Medicos
 def _bloques_de(medico_id: int) -> list[tuple]:
     """Bloques activos del médico: [(dia, 'HH:MM', 'HH:MM'), ...]."""
-    # PENDIENTE: horario_medico WHERE id_medico = %s AND estado = 'activo'.
-    raise NotImplementedError("_bloques_de(): falta la consulta de bloques")
+    sql = """
+          SELECT dia_semana, hora_inicio, hora_fin
+          FROM horario_medico
+          WHERE id_medico = %s AND estado = 'activo'
+          ORDER BY
+              ARRAY_POSITION(
+                      ARRAY['lunes','martes','miercoles','jueves','viernes','sabado','domingo'],
+                      dia_semana
+              ),
+              hora_inicio \
+          """
+    filas = db.consulta(sql, (medico_id,))
+    return [
+        (f["dia_semana"].capitalize(), _hora_texto(f["hora_inicio"]), _hora_texto(f["hora_fin"]))
+        for f in filas
+    ]
 
 
 def _medicos() -> list[dict]:
-    """Claves: {id, nombre, especialidad, consultorio, registro, activo, bloques}.
-
-    `bloques` es el resultado de `_bloques_de()`; `especialidad` puede ir vacía
-    si el médico no tiene especialidad asignada.
-    """
-    # PENDIENTE: vw_personal_detalle (tipo_personal = 'medico') + especialidad.
-    raise NotImplementedError("_medicos(): falta la consulta de médicos")
-
+    """Claves: {id, nombre, especialidad, consultorio, registro, activo, bloques}."""
+    sql = """
+          SELECT
+              p.id_personal,
+              p.nombre_completo,
+              p.consultorio,
+              p.registro_medico,
+              p.estado_laboral,
+              COALESCE(
+                      (
+                          SELECT STRING_AGG(e.nombre, ', ' ORDER BY e.nombre)
+                          FROM medico_especialidad me
+                                   JOIN especialidad e ON e.id_especialidad = me.id_especialidad
+                          WHERE me.id_medico = p.id_personal
+                      ),
+                      ''
+              ) AS especialidad
+          FROM vw_personal_detalle p
+          WHERE p.tipo_personal = 'medico'
+          ORDER BY p.nombre_completo \
+          """
+    filas = db.consulta(sql)
+    return [
+        {
+            "id": f["id_personal"],
+            "nombre": f["nombre_completo"],
+            "especialidad": f["especialidad"],
+            "consultorio": f["consultorio"] or "",
+            "registro": f["registro_medico"] or "",
+            "activo": f["estado_laboral"] == "activo",
+            "bloques": _bloques_de(f["id_personal"]),
+        }
+        for f in filas
+    ]
 
 def medico(mid: int) -> dict | None:
     return next((m for m in _medicos() if m["id"] == mid), None)
@@ -431,8 +471,48 @@ def personal() -> list[dict]:
     - `nivel`: nombre del rol a partir de `nivel_acceso` (ver ROLES).
     - `especialidades`: nombres separados por coma.
     """
-    # PENDIENTE: vw_personal_detalle con autounión para el supervisor y las
-    # especialidades del médico.
+    sql = """
+          SELECT
+              p.id_personal,
+              p.tipo_documento,
+              p.numero_documento,
+              p.nombre_completo,
+              p.tipo_personal,
+              p.cargo,
+              p.consultorio,
+              p.registro_medico,
+              p.fecha_ingreso,
+              p.nivel_acceso,
+              COALESCE(sup.nombre_completo, '—') AS supervisor,
+              COALESCE(
+                      (
+                          SELECT STRING_AGG(e.nombre, ', ' ORDER BY e.nombre)
+                          FROM medico_especialidad me
+                                   JOIN especialidad e ON e.id_especialidad = me.id_especialidad
+                          WHERE me.id_medico = p.id_personal
+                      ),
+                      ''
+              ) AS especialidades
+          FROM vw_personal_detalle p
+                   LEFT JOIN vw_personal_detalle sup ON sup.id_personal = p.id_supervisor
+          ORDER BY p.nombre_completo \
+          """
+    filas = db.consulta(sql)
+    salida: list[dict] = []
+    for f in filas:
+        es_medico = f["tipo_personal"] == "medico"
+        salida.append({
+            "id": f["id_personal"],
+            "documento": f"{f['tipo_documento']} {f['numero_documento']}",
+            "nombre": f["nombre_completo"],
+            "tipo": "Médico" if es_medico else "Administrativo",
+            "cargo": (f"Consultorio {f['consultorio']}" if es_medico else (f["cargo"] or "")),
+            "ingreso": f["fecha_ingreso"],
+            "supervisor": f["supervisor"],
+            "nivel": ROLES.get(f["nivel_acceso"], "—") if not es_medico else "—",
+            "especialidades": f["especialidades"],
+        })
+    return salida
     raise NotImplementedError("personal(): falta la consulta de personal")
 
 
@@ -442,7 +522,43 @@ def horarios() -> list[dict]:
     Claves: {id, medico_id, medico, consultorio, bloque, dia, desde, hasta,
     horas, activo}; `horas` lo calcula la vista `vw_horario_medico`.
     """
-    # PENDIENTE: vw_horario_medico.
+    sql = """
+          SELECT
+              id_horario,
+              id_medico,
+              nombre_medico,
+              consultorio,
+              nro_bloque,
+              dia_semana,
+              hora_inicio,
+              hora_fin,
+              horas_bloque,
+              estado
+          FROM vw_horario_medico
+          ORDER BY
+              nombre_medico,
+              ARRAY_POSITION(
+                      ARRAY['lunes','martes','miercoles','jueves','viernes','sabado','domingo'],
+                      dia_semana
+              ),
+              hora_inicio \
+          """
+    filas = db.consulta(sql)
+    return [
+        {
+            "id": f["id_horario"],
+            "medico_id": f["id_medico"],
+            "medico": f["nombre_medico"],
+            "consultorio": f["consultorio"],
+            "bloque": f["nro_bloque"],
+            "dia": f["dia_semana"],
+            "desde": _hora_texto(f["hora_inicio"]),
+            "hasta": _hora_texto(f["hora_fin"]),
+            "horas": float(f["horas_bloque"]),
+            "activo": f["estado"] == "activo",
+        }
+        for f in filas
+    ]
     raise NotImplementedError("horarios(): falta la consulta de horarios")
 
 
@@ -1031,68 +1147,101 @@ def crear_servicio(nombre: str, descripcion: str, tarifa: float,
 # ---------------------------------------------------------------- Personal (escritura)
 def registrar_empleado(
     tipo_documento: str,
-    numero_documento: str,
-    nombre: str,
-    fecha_ingreso,
-    tipo_empleado: str,  # 'Medico' | 'Administrativo'
-    supervisor_nombre: str | None = None,
+numero_documento: str,
+nombre: str,
+fecha_ingreso,
+tipo_empleado: str,  # 'Médico' | 'Administrativo'
+supervisor_nombre: str | None = None,
     # Medico
-    registro_medico: str | None = None,
-    consultorio: str | None = None,
-    especialidades: list[str] | None = None,
+registro_medico: str | None = None,
+consultorio: str | None = None,
+especialidades: list[str] | None = None,
     # Administrativo
-    cargo: str | None = None,
-    nivel_acceso: str | None = None,
+cargo: str | None = None,
+nivel_acceso: str | None = None,
     # Usuario
-    username: str | None = None,
-    password: str | None = None,
+username: str | None = None,
+password: str | None = None,
 ) -> int:
     """Registra un empleado (personal + administrativo/medico + usuario opcional)."""
     p1, p2, p_a1, p_a2 = _nombre_partes(nombre)
+    if not p_a1:
+        raise ValueError("Ingrese al menos primer nombre y primer apellido.")
+
     id_supervisor = None
     if supervisor_nombre and supervisor_nombre != "—":
         id_supervisor = _id_personal_por_nombre(supervisor_nombre)
 
-    with db.conexion() as con:
-        with con.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO personal
+    es_medico = tipo_empleado in ("Médico", "Medico")
+    nivel_db = (nivel_acceso or "recepcionista").lower()
+    if nivel_db not in ("recepcionista", "administrador", "direccion"):
+        raise ValueError("Nivel de acceso inválido.")
+
+    try:
+        with db.conexion() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO personal
                     (tipo_documento, numero_documento, primer_nombre, segundo_nombre,
                      primer_apellido, segundo_apellido, correo, fecha_ingreso,
                      estado_laboral, id_supervisor)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'activo', %s)
-                RETURNING id_personal
-                """,
-                (tipo_documento, numero_documento, p1, p2, p_a1, p_a2,
-                 None, fecha_ingreso, id_supervisor),
-            )
-            id_personal = cur.fetchone()["id_personal"]
-
-            if tipo_empleado == "Medico":
-                cur.execute(
-                    "INSERT INTO medico (id_personal, registro_medico, consultorio) VALUES (%s, %s, %s)",
-                    (id_personal, registro_medico, consultorio),
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'activo', %s)
+                        RETURNING id_personal
+                    """,
+                    (tipo_documento, numero_documento.strip(), p1, p2, p_a1, p_a2,
+                     None, fecha_ingreso, id_supervisor),
                 )
-                for esp in (especialidades or []):
-                    id_esp = _id_especialidad(esp)
+                id_personal = cur.fetchone()["id_personal"]
+
+                if es_medico:
                     cur.execute(
-                        "INSERT INTO medico_especialidad (id_medico, id_especialidad) VALUES (%s, %s)",
-                        (id_personal, id_esp),
+                        """
+                        INSERT INTO medico (id_personal, registro_medico, consultorio)
+                        VALUES (%s, %s, %s)
+                        """,
+                        (id_personal, registro_medico.strip(), consultorio.strip()),
                     )
-            else:
-                cur.execute(
-                    "INSERT INTO administrativo (id_personal, cargo, nivel_acceso) VALUES (%s, %s, %s)",
-                    (id_personal, cargo or "Empleado", nivel_acceso or "Operativo"),
-                )
-
-            if username and password and tipo_empleado == "Administrativo":
-                from werkzeug.security import generate_password_hash
-                cur.execute(
-                    "INSERT INTO usuario_sistema (username, password_hash, estado, id_personal) "
-                    "VALUES (%s, %s, 'activo', %s)",
-                    (username, generate_password_hash(password), id_personal),
-                )
+                    for esp in (especialidades or []):
+                        cur.execute(
+                            "SELECT id_especialidad FROM especialidad WHERE nombre = %s",
+                            (esp,),
+                        )
+                        fila_esp = cur.fetchone()
+                        if not fila_esp:
+                            raise ValueError(f"Especialidad no encontrada: {esp}")
+                        cur.execute(
+                            """
+                            INSERT INTO medico_especialidad (id_medico, id_especialidad)
+                            VALUES (%s, %s)
+                            """,
+                            (id_personal, fila_esp["id_especialidad"]),
+                        )
+                else:
+                    cur.execute(
+                        """
+                        INSERT INTO administrativo (id_personal, cargo, nivel_acceso)
+                        VALUES (%s, %s, %s)
+                        """,
+                        (id_personal, (cargo or "Empleado").strip(), nivel_db),
+                    )
+                    if username and password:
+                        cur.execute(
+                            """
+                            INSERT INTO usuario_sistema (username, password_hash, estado, id_personal)
+                            VALUES (%s, %s, 'activo', %s)
+                            """,
+                            (username.strip(), generate_password_hash(password), id_personal),
+                        )
+    except Exception as exc:
+        msg = str(exc)
+        if "uq_personal_doc" in msg:
+            raise ValueError("Ya existe un empleado registrado con ese tipo y número de documento.") from exc
+        if "medico_registro_medico_key" in msg:
+            raise ValueError("Ya existe un médico con ese número de registro médico.") from exc
+        if "usuario_sistema_username_key" in msg:
+            raise ValueError("Ese nombre de usuario ya está en uso.") from exc
+        raise
 
     return id_personal
 
@@ -1100,17 +1249,99 @@ def registrar_empleado(
 # ---------------------------------------------------------------- Horarios (escritura)
 def agregar_bloque(medico_id: int, nro_bloque: int, dia_semana: str,
                    hora_inicio, hora_fin) -> int:
-    """Agrega un bloque de horario a un medico. Devuelve id_horario."""
-    dia_map = {"Lun": "lunes", "Mar": "martes", "Mie": "miercoles", "Jue": "jueves",
-               "Vie": "viernes", "Sab": "sabado"}
+    """Agrega un bloque validando horas, sin solapamientos y con nro_bloque único."""
+    if hora_inicio >= hora_fin:
+        raise ValueError("La hora de inicio debe ser anterior a la hora de fin.")
+
+    dia_map = {
+        "Lun": "lunes", "Mar": "martes", "Mié": "miercoles", "Mie": "miercoles",
+        "Jue": "jueves", "Vie": "viernes", "Sáb": "sabado", "Sab": "sabado",
+        "Dom": "domingo", "miércoles": "miercoles", "sábado": "sabado",
+    }
     dia = dia_map.get(dia_semana, dia_semana.lower())
-    return _insert_returning(
-        """
-        INSERT INTO horario_medico
-            (id_medico, nro_bloque, dia_semana, hora_inicio, hora_fin, estado)
-        VALUES (%s, %s, %s, %s, %s, 'activo') RETURNING id_horario
-        """,
-        (medico_id, nro_bloque, dia, hora_inicio, hora_fin),
+
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            # 1. Validar que no se solape con otro bloque activo del mismo médico ese día
+            cur.execute(
+                """
+                SELECT hora_inicio, hora_fin
+                FROM horario_medico
+                WHERE id_medico = %s
+                  AND dia_semana = %s
+                  AND estado = 'activo'
+                  AND hora_inicio < %s
+                  AND hora_fin > %s
+                """,
+                (medico_id, dia, hora_fin, hora_inicio),
+            )
+            cruce = cur.fetchone()
+            if cruce:
+                raise ValueError(
+                    f"El bloque se solapa con otro existente ({_hora_texto(cruce['hora_inicio'])}–"
+                    f"{_hora_texto(cruce['hora_fin'])}) ese mismo día."
+                )
+
+            # 2. Calcular el siguiente nro_bloque seguro para no violar uq_medico_bloque
+            cur.execute(
+                "SELECT COALESCE(MAX(nro_bloque), 0) + 1 AS sig "
+                "FROM horario_medico WHERE id_medico = %s",
+                (medico_id,),
+            )
+            siguiente_bloque = int(cur.fetchone()["sig"])
+
+            # 3. Insertar el nuevo bloque
+            cur.execute(
+                """
+                INSERT INTO horario_medico
+                    (id_medico, nro_bloque, dia_semana, hora_inicio, hora_fin, estado)
+                VALUES (%s, %s, %s, %s, %s, 'activo')
+                    RETURNING id_horario
+                """,
+                (medico_id, siguiente_bloque, dia, hora_inicio, hora_fin),
+            )
+            return int(cur.fetchone()["id_horario"])
+
+
+def citas_en_bloque(id_horario: int) -> list[dict]:
+    """Citas programadas a futuro que caerían dentro de un bloque de horario."""
+    sql = """
+          SELECT
+              am.id_atencion,
+              am.fecha_atencion,
+              am.hora_inicio,
+              pd.nombre_completo AS paciente
+          FROM horario_medico hm
+                   JOIN atencion_medica am ON am.id_medico = hm.id_medico
+                   JOIN estado_atencion ea ON ea.id_estado = am.id_estado
+                   JOIN vw_paciente_detalle pd ON pd.id_paciente = am.id_paciente
+          WHERE hm.id_horario = %s
+            AND ea.nombre = 'programada'
+            AND am.fecha_atencion >= CURRENT_DATE
+            AND (ARRAY['lunes','martes','miercoles','jueves','viernes','sabado','domingo'])[
+                EXTRACT(ISODOW FROM am.fecha_atencion)::INT
+              ] = hm.dia_semana
+          AND am.hora_inicio < hm.hora_fin
+          AND COALESCE(am.hora_fin, am.hora_inicio + INTERVAL '30 minutes') > hm.hora_inicio
+          ORDER BY am.fecha_atencion, am.hora_inicio \
+          """
+    filas = db.consulta(sql, (id_horario,))
+    return [
+        {
+            "id": f["id_atencion"],
+            "fecha": f["fecha_atencion"],
+            "hora": _hora_texto(f["hora_inicio"]),
+            "paciente": f["paciente"],
+        }
+        for f in filas
+    ]
+
+
+def eliminar_bloque(id_horario: int) -> int:
+    """Desactiva un bloque de horario conservando el historial. Devuelve filas afectadas."""
+    return db.ejecutar(
+        "UPDATE horario_medico SET estado = 'inactivo' WHERE id_horario = %s",
+        (id_horario,),
     )
 
 

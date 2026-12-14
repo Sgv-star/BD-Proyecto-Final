@@ -39,11 +39,15 @@ with tab_lista:
 with tab_nuevo:
     with st.container(border=True):
         c.section("Nuevo empleado")
+        tipo = st.selectbox("Tipo de empleado", ["Médico", "Administrativo"])
+        try:
+            esp_activas = [e["nombre"] for e in repo.especialidades() if e["activa"]]
+        except NotImplementedError:
+            esp_activas = []
         with st.form("empleado", border=False):
-            g = st.columns(3)
+            g = st.columns(2)
             tipo_doc = g[0].selectbox("Tipo de documento", ["CC", "CE", "PA"])
             doc = g[1].text_input("Número de documento")
-            tipo = g[2].selectbox("Tipo de empleado", ["Médico", "Administrativo"])
             nombre = st.text_input("Nombre completo")
             h = st.columns(2)
             ingreso = h[0].date_input("Fecha de ingreso", value=d.HOY)
@@ -65,14 +69,17 @@ with tab_nuevo:
                             unsafe_allow_html=True)
                 a1, a2 = st.columns(2)
                 cargo = a1.text_input("Cargo")
-                nivel_acc_map = {"Operativo": "recepcionista", "Lectura": "administrador", "Total": "direccion"}
-                nivel_acc = nivel_acc_map[a2.selectbox("Nivel de acceso", ["Operativo", "Lectura", "Total"])]
+                nivel_acc_map = {
+                    "Recepcionista": "recepcionista",
+                    "Administrador": "administrador",
+                    "Dirección": "direccion",
+                }
+                nivel_acc = nivel_acc_map[a2.selectbox("Rol / Nivel de acceso", list(nivel_acc_map))]
                 registro_medico = None
                 consultorio = None
                 especialidades_sel = []
                 username = st.text_input("Usuario de sistema", placeholder="usuario de ingreso")
                 password = st.text_input("Contraseña", type="password")
-
             if st.form_submit_button("Guardar empleado", type="primary", use_container_width=True):
                 if not doc or not nombre:
                     st.error("Documento y nombre son obligatorios.")
