@@ -36,6 +36,8 @@ from datetime import date, datetime, time, timedelta
 
 from app.data import db
 
+from werkzeug.security import check_password_hash, generate_password_hash
+
 # ---------------------------------------------------------------- Utilidades
 HOY = date.today()
 AHORA = datetime.now()
@@ -113,9 +115,34 @@ def autenticar(usuario: str, clave: str) -> tuple[bool, str, dict | None]:
     contraseña incorrectos.", None). Si el estado no es 'activo', un mensaje de
     usuario inactivo.
     """
-    # PENDIENTE: SELECT de `usuario_sistema` junto con `administrativo` y
-    # `vw_personal_detalle`, filtrando por `username = %s`, y la comparación del
-    # hash con `check_password_hash`.
+    sql = """
+          SELECT
+              u.id_usuario,
+              u.username,
+              u.password_hash,
+              u.estado,
+              a.nivel_acceso,
+              p.estado_laboral,
+              CONCAT_WS(' ', p.primer_nombre, p.segundo_nombre, p.primer_apellido, p.segundo_apellido) AS nombre
+          FROM usuario_sistema u
+                   JOIN administrativo a ON a.id_personal = u.id_personal
+                   JOIN personal p       ON p.id_personal = a.id_personal
+          WHERE u.username = %s \
+          """
+    fila = db.consulta_uno(sql, (usuario,))
+    if not fila or not check_password_hash(fila["password_hash"], clave):
+        return False, "Usuario o contraseña incorrectos.", None
+
+    if fila["estado"] != "activo" or fila["estado_laboral"] != "activo":
+        return False, "Usuario inactivo. Contacte al administrador.", None
+
+    datos = {
+        "id": fila["id_usuario"],
+        "usuario": fila["username"],
+        "nombre": fila["nombre"],
+        "rol": ROLES[fila["nivel_acceso"]],
+    }
+    return True, "Bienvenido.", datos
     raise NotImplementedError("autenticar(): falta la consulta de inicio de sesión")
 
 
