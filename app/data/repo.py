@@ -505,19 +505,54 @@ def calcular_costo(p: dict, tipo: str) -> dict:
 
 # ---------------------------------------------------------------- Atenciones
 def _citas_desde(desde: date, hasta: date, solo_citas: bool = True) -> list[dict]:
-    """Atenciones del rango, con paciente y médico ya incluidos.
-
-    Claves: {id, fecha, hora, paciente_id, paciente, documento, medico_id, medico,
-    tipo, especialidad, estado, canal, llegada, motivo}.
-
-    - `estado`: 'por llegar' cuando en la tabla está 'programada'; el resto tal cual.
-    - `canal`: capitalizado ('Telefono', 'Presencial', ...).
-    - `llegada`: hora de llegada si ya se registró, '' si no.
-    - `solo_citas=True` excluye los turnos sin cita.
+    filtro_tipo = "AND a.tipo_atencion = 'cita'" if solo_citas else ""
+    sql = f"""
+        SELECT
+            a.id_atencion,
+            a.fecha_atencion,
+            a.hora_inicio,
+            a.id_paciente,
+            a.nombre_paciente,
+            a.numero_documento,
+            a.id_medico,
+            a.nombre_medico,
+            a.tipo_consulta,
+            a.especialidad,
+            a.estado_atencion,
+            a.canal_agendamiento,
+            a.motivo_consulta,
+            t.hora_llegada
+        FROM vw_agenda_del_dia a
+        LEFT JOIN turno t ON t.id_atencion = a.id_atencion
+        WHERE a.fecha_atencion BETWEEN %s AND %s
+          {filtro_tipo}
+        ORDER BY a.fecha_atencion, a.hora_inicio, a.id_atencion
     """
-    # PENDIENTE: vw_agenda_del_dia con fecha_atencion BETWEEN %s AND %s
-    # (y tipo_atencion = 'cita' cuando solo_citas).
-    raise NotImplementedError("_citas_desde(): falta la consulta de la agenda")
+    filas = db.consulta(sql, (desde, hasta))
+    canal_map = {
+        "presencial": "Presencial",
+        "telefonico": "Teléfono",
+        "web": "Web",
+    }
+    return [
+        {
+            "id": f["id_atencion"],
+            "fecha": f["fecha_atencion"],
+            "hora": _hora_texto(f["hora_inicio"]),
+            "paciente_id": f["id_paciente"],
+            "paciente": f["nombre_paciente"],
+            "documento": f["numero_documento"],
+            "medico_id": f["id_medico"],
+            "medico": f["nombre_medico"],
+            "tipo": f["tipo_consulta"],
+            "especialidad": f["especialidad"] or "",
+            "estado": "por llegar" if f["estado_atencion"] == "programada" else f["estado_atencion"],
+            "canal": canal_map.get(f["canal_agendamiento"], ""),
+            "llegada": _hora_texto(f["hora_llegada"]),
+            "motivo": f["motivo_consulta"] or "",
+        }
+        for f in filas
+    ]
 
 
 def citas_hoy() -> list[dict]:
@@ -540,14 +575,34 @@ def historial_paciente(pid: int) -> list[dict]:
 
 
 def turnos() -> list[dict]:
-    """Cola de espera de hoy: turnos sin cita.
-
-    Claves: {id, num, paciente_id, prioridad, estado, hora}. Los urgentes van
-    primero (prioridad 'Alta').
-    """
-    # PENDIENTE: turno + vw_atencion_detalle para el estado y el paciente.
-    raise NotImplementedError("turnos(): falta la consulta de turnos")
-
+    sql = """
+          SELECT
+              t.id_atencion,
+              t.numero_turno,
+              ad.id_paciente,
+              t.prioridad,
+              ad.estado_atencion,
+              t.hora_llegada
+          FROM turno t
+                   JOIN vw_atencion_detalle ad ON ad.id_atencion = t.id_atencion
+          WHERE ad.fecha_atencion = CURRENT_DATE
+            AND ad.estado_atencion IN ('en espera', 'en curso')
+          ORDER BY
+              CASE WHEN t.prioridad = 'urgente' THEN 0 ELSE 1 END,
+              t.numero_turno \
+          """
+    filas = db.consulta(sql)
+    return [
+        {
+            "id": f["id_atencion"],
+            "num": int(f["numero_turno"]),
+            "paciente_id": f["id_paciente"],
+            "prioridad": "Alta" if f["prioridad"] == "urgente" else "Normal",
+            "estado": f["estado_atencion"],
+            "hora": _hora_texto(f["hora_llegada"]),
+        }
+        for f in filas
+    ]
 
 # ---------------------------------------------------------------- Facturacion
 def cargos(desde: date | None = None) -> list[dict]:
@@ -806,9 +861,8 @@ def _id_medico_por_nombre(nombre_medico: str) -> int:
 
 def _id_personal_por_nombre(nombre_completo: str) -> int:
     fila = db.consulta_uno(
-        "SELECT id_personal FROM personal "
-        "WHERE CONCAT_WS(' ', primer_nombre, COALESCE(segundo_nombre,''), primer_apellido, COALESCE(segundo_apellido,'')) = %s",
-        (nombre_completo,),
+        "SELECT id_personal FROM vw_personal_detalle WHERE nombre_completo = %s LIMIT 1",
+        ((nombre_completo or "").strip(),),
     )
     if not fila:
         raise ValueError(f"Personal no encontrado: {nombre_completo}")
@@ -868,10 +922,11 @@ def _canal_db(canal: str) -> str:
     """Mapea el canal de la UI al valor admitido por la DB (presencial/telefonico/web)."""
     return {
         "Presencial": "presencial",
+        "Teléfono": "telefonico",
         "Telefono": "telefonico",
-        "Telefonón": "telefonico",
         "WhatsApp": "web",
-    }.get(canal, "presencial")
+        "Web": "web",
+    }.get((canal or "").strip(), "presencial")
 
 
 def _numero_turno_siguiente() -> int:
@@ -886,117 +941,240 @@ def _numero_turno_siguiente() -> int:
 
 # ---------------------------------------------------------------- Pacientes (escritura)
 def registrar_paciente(
-    tipo_doc: str,
-    numero_documento: str,
-    nombre: str,
-    nacimiento,
-    genero: str,
-    ciudad: str,
-    categoria: str,
-    email: str | None = None,
-    telefonos: list[str] | None = None,
-    # Datos de afiliado
-    numero_afiliacion: str | None = None,
-    tipo_afiliacion: str | None = None,
-    regimen: str | None = None,
-    id_aseguradora: int | None = None,
-    copago: float | None = None,
-    # Datos de convenio
-    codigo_empleado: str | None = None,
-    id_convenio: int | None = None,
+        tipo_doc: str,
+        numero_documento: str,
+        nombre: str,
+        nacimiento,
+        genero: str,
+        ciudad: str,
+        categoria: str,
+        email: str | None = None,
+        telefonos: list[str] | None = None,
+        # Datos de afiliado
+        numero_afiliacion: str | None = None,
+        tipo_afiliacion: str | None = None,
+        regimen: str | None = None,
+        id_aseguradora: int | None = None,
+        copago: float | None = None,
+        # Datos de convenio
+        codigo_empleado: str | None = None,
+        id_convenio: int | None = None,
 ) -> int:
     """Registra un paciente nuevo y devuelve su id_paciente.
 
-    Inserta en `paciente` y en la tabla de categoria correspondiente
-    (afiliado / particular / paciente_convenio), además de los teléfonos.
+    Inserta en `paciente`, en su tabla de subtipo (afiliado / particular /
+    paciente_convenio) y sus teléfonos en una sola transacción atómica.
     """
     p1, p2, p_a1, p_a2 = _nombre_partes(nombre)
+    if not p_a1:
+        raise ValueError("Ingrese al menos primer nombre y primer apellido.")
+
+    doc_limpio = (numero_documento or "").replace(".", "").replace(" ", "").strip()
+    if not doc_limpio:
+        raise ValueError("El número de documento es obligatorio.")
+
+    # Deduplicar teléfonos y validar longitud mínima (CHECK char_length >= 7)
+    tels_unicos = list(dict.fromkeys(t.strip() for t in (telefonos or []) if t.strip()))
+    for tel in tels_unicos:
+        if len(tel) < 7:
+            raise ValueError(f"El teléfono «{tel}» debe tener al menos 7 caracteres.")
+
     sexo = {"Femenino": "F", "Masculino": "M", "Otro": "O"}.get(genero, "O")
 
-    with db.conexion() as con:
-        with con.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO paciente
+    try:
+        with db.conexion() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO paciente
                     (tipo_documento, numero_documento, primer_nombre, segundo_nombre,
                      primer_apellido, segundo_apellido, nacimiento, sexo, correo,
                      municipio, fecha_registro)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_DATE)
-                RETURNING id_paciente
-                """,
-                (tipo_doc, numero_documento, p1, p2, p_a1, p_a2, nacimiento, sexo,
-                 email or None, ciudad),
-            )
-            id_paciente = cur.fetchone()["id_paciente"]
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_DATE)
+                        RETURNING id_paciente
+                    """,
+                    (tipo_doc, doc_limpio, p1, p2, p_a1, p_a2, nacimiento, sexo,
+                     email or None, ciudad),
+                )
+                id_paciente = cur.fetchone()["id_paciente"]
 
-            if categoria == "Afiliado":
-                if not (numero_afiliacion and tipo_afiliacion and regimen and id_aseguradora):
-                    raise ValueError("Faltan datos de afiliación.")
-                cur.execute(
-                    """
-                    INSERT INTO afiliado
+                if categoria == "Afiliado":
+                    if not (numero_afiliacion and tipo_afiliacion and regimen and id_aseguradora):
+                        raise ValueError("Faltan datos de afiliación (aseguradora, número, régimen y tipo).")
+                    cur.execute(
+                        """
+                        INSERT INTO afiliado
                         (id_paciente, numero_afiliacion, tipo_afiliacion, regimen,
                          fecha_afiliacion, id_aseguradora)
-                    VALUES (%s, %s, %s, %s, CURRENT_DATE, %s)
-                    """,
-                    (id_paciente, numero_afiliacion, tipo_afiliacion, regimen, id_aseguradora),
-                )
-            elif categoria == "Convenio":
-                if not (codigo_empleado and id_convenio):
-                    raise ValueError("Faltan datos del convenio.")
-                cur.execute(
-                    """
-                    INSERT INTO paciente_convenio
-                        (id_paciente, codigo_empleado, fecha_vinculacion, id_convenio)
-                    VALUES (%s, %s, CURRENT_DATE, %s)
-                    """,
-                    (id_paciente, codigo_empleado, id_convenio),
-                )
-            else:  # Particular
-                cur.execute(
-                    "INSERT INTO particular (id_paciente) VALUES (%s)", (id_paciente,)
-                )
+                        VALUES (%s, %s, %s, %s, CURRENT_DATE, %s)
+                        """,
+                        (id_paciente, numero_afiliacion.strip(), tipo_afiliacion.lower(),
+                         regimen.lower(), id_aseguradora),
+                    )
+                elif categoria == "Convenio":
+                    if not (codigo_empleado and id_convenio):
+                        raise ValueError("Faltan datos del convenio (convenio y código de empleado).")
+                    cur.execute(
+                        """
+                        INSERT INTO paciente_convenio
+                            (id_paciente, codigo_empleado, fecha_vinculacion, id_convenio)
+                        VALUES (%s, %s, CURRENT_DATE, %s)
+                        """,
+                        (id_paciente, codigo_empleado.strip(), id_convenio),
+                    )
+                else:  # Particular
+                    cur.execute(
+                        "INSERT INTO particular (id_paciente) VALUES (%s)",
+                        (id_paciente,),
+                    )
 
-            for tel in (telefonos or []):
-                tel = tel.strip()
-                if tel:
+                for tel in tels_unicos:
                     cur.execute(
                         "INSERT INTO paciente_telefono (id_paciente, telefono) VALUES (%s, %s)",
                         (id_paciente, tel),
                     )
+    except Exception as exc:
+        msg = str(exc)
+        if "uq_paciente_doc" in msg:
+            raise ValueError("Ya existe un paciente registrado con ese tipo y número de documento.") from exc
+        if "uq_afiliado_num" in msg:
+            raise ValueError("Ese número de afiliación ya está registrado para esa aseguradora.") from exc
+        if "uq_paciente_convenio_cod" in msg:
+            raise ValueError("Ese código de empleado ya está registrado en ese convenio.") from exc
+        if "ck_paciente_nacimiento" in msg:
+            raise ValueError("La fecha de nacimiento no puede ser posterior a hoy.") from exc
+        raise
 
     return id_paciente
 
 
 # ---------------------------------------------------------------- Citas (escritura)
+def _validar_disponibilidad_cita(
+        cur,
+        medico_id: int,
+        paciente_id: int,
+        fecha: date,
+        h_inicio: time,
+        h_fin: time,
+        excluir_atencion_id: int | None = None,
+) -> None:
+    """Valida horario del médico y ausencia de cruces (médico y paciente)."""
+    dia = _dia(fecha)
+
+    # 1. Verificar que el médico esté activo
+    cur.execute(
+        "SELECT estado_laboral FROM personal WHERE id_personal = %s",
+        (medico_id,),
+    )
+    med = cur.fetchone()
+    if not med or med["estado_laboral"] != "activo":
+        raise ValueError("El médico seleccionado no está activo.")
+
+    # 2. Verificar que la hora caiga dentro de un bloque activo del médico ese día (H6 c3)
+    cur.execute(
+        """
+        SELECT 1
+        FROM horario_medico
+        WHERE id_medico = %s
+          AND dia_semana = %s
+          AND estado = 'activo'
+          AND hora_inicio <= %s
+          AND hora_fin >= %s
+            LIMIT 1
+        """,
+        (medico_id, dia, h_inicio, h_fin),
+    )
+    if not cur.fetchone():
+        raise ValueError(
+            f"La hora {_hora_texto(h_inicio)}–{_hora_texto(h_fin)} está fuera del horario "
+            f"del médico para el día {dia}."
+        )
+
+    # 3. Verificar que el médico no tenga otra atención activa en ese horario (H6 c2)
+    filtro_excl = "AND am.id_atencion <> %s" if excluir_atencion_id is not None else ""
+    params_med: list = [medico_id, fecha]
+    if excluir_atencion_id is not None:
+        params_med.append(excluir_atencion_id)
+    params_med.extend([h_fin, h_inicio])
+
+    cur.execute(
+        f"""
+        SELECT am.hora_inicio
+        FROM atencion_medica am
+        JOIN estado_atencion ea ON ea.id_estado = am.id_estado
+        WHERE am.id_medico = %s
+          AND am.fecha_atencion = %s
+          AND ea.nombre <> 'cancelada'
+          {filtro_excl}
+          AND am.hora_inicio < %s
+          AND COALESCE(am.hora_fin, am.hora_inicio + INTERVAL '30 minutes') > %s
+        LIMIT 1
+        """,
+        tuple(params_med),
+    )
+    cruce_med = cur.fetchone()
+    if cruce_med:
+        raise ValueError(
+            f"El médico ya tiene una atención a las {_hora_texto(cruce_med['hora_inicio'])} en esa fecha."
+        )
+
+    # 4. Verificar que el paciente no tenga otra atención activa a la misma hora (H6 c4)
+    params_pac: list = [paciente_id, fecha]
+    if excluir_atencion_id is not None:
+        params_pac.append(excluir_atencion_id)
+    params_pac.extend([h_fin, h_inicio])
+
+    cur.execute(
+        f"""
+        SELECT am.hora_inicio
+        FROM atencion_medica am
+        JOIN estado_atencion ea ON ea.id_estado = am.id_estado
+        WHERE am.id_paciente = %s
+          AND am.fecha_atencion = %s
+          AND ea.nombre <> 'cancelada'
+          {filtro_excl}
+          AND am.hora_inicio < %s
+          AND COALESCE(am.hora_fin, am.hora_inicio + INTERVAL '30 minutes') > %s
+        LIMIT 1
+        """,
+        tuple(params_pac),
+    )
+    cruce_pac = cur.fetchone()
+    if cruce_pac:
+        raise ValueError(
+            f"El paciente ya tiene otra cita o atención a las {_hora_texto(cruce_pac['hora_inicio'])} en esa fecha."
+        )
+
+
 def agendar_cita(
-    paciente_id: int,
-    medico_id: int,
-    tipo_consulta_nombre: str,
-    especialidad_nombre: str | None,
-    fecha,
-    hora: str,
-    canal: str,
-    motivo: str | None = None,
+        paciente_id: int,
+        medico_id: int,
+        tipo_consulta_nombre: str,
+        especialidad_nombre: str | None,
+        fecha,
+        hora: str,
+        canal: str,
+        motivo: str | None = None,
 ) -> int:
-    """Crea una cita programada. Devuelve el id_atencion."""
+    """Crea una cita programada validando horario y cruces en una transacción."""
     id_consulta = _id_tipo_consulta(tipo_consulta_nombre)
     id_especialidad = _id_especialidad(especialidad_nombre) if especialidad_nombre else None
     id_estado = _id_estado("programada")
-    # Hora fin: inicio + duracion estandar del tipo
+
     dur = DURACION_TIPO.get(tipo_consulta_nombre, 30)
     h_inicio = datetime.strptime(hora, "%H:%M").time()
     h_fin = (datetime.combine(date.today(), h_inicio) + timedelta(minutes=dur)).time()
 
     with db.conexion() as con:
         with con.cursor() as cur:
+            _validar_disponibilidad_cita(cur, medico_id, paciente_id, fecha, h_inicio, h_fin)
             cur.execute(
                 """
                 INSERT INTO atencion_medica
-                    (fecha_atencion, hora_inicio, hora_fin, motivo_consulta,
-                     id_paciente, id_medico, id_consulta, id_especialidad, id_estado)
+                (fecha_atencion, hora_inicio, hora_fin, motivo_consulta,
+                 id_paciente, id_medico, id_consulta, id_especialidad, id_estado)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                RETURNING id_atencion
+                    RETURNING id_atencion
                 """,
                 (fecha, h_inicio, h_fin, motivo, paciente_id, medico_id,
                  id_consulta, id_especialidad, id_estado),
@@ -1010,74 +1188,218 @@ def agendar_cita(
 
 
 def cancelar_cita(atencion_id: int, motivo: str) -> int:
-    """Marca una cita como cancelada con su motivo. Devuelve filas afectadas."""
-    id_estado = _id_estado("cancelada")
-    return db.ejecutar(
-        """
-        UPDATE atencion_medica
-        SET id_estado = %s, motivo_cancelacion = %s
-        WHERE id_atencion = %s
-        """,
-        (id_estado, motivo, atencion_id),
-    )
-
-
-def reprogramar_cita(atencion_id: int, fecha, hora: str) -> int:
-    """Cambia fecha y hora de una cita programada. Devuelve filas afectadas."""
-    h_inicio = datetime.strptime(hora, "%H:%M").time()
-    h_fin = (datetime.combine(date.today(), h_inicio) + timedelta(minutes=30)).time()
-    return db.ejecutar(
-        """
-        UPDATE atencion_medica
-        SET fecha_atencion = %s, hora_inicio = %s, hora_fin = %s
-        WHERE id_atencion = %s
-        """,
-        (fecha, h_inicio, h_fin, atencion_id),
-    )
-
-
-# ---------------------------------------------------------------- Sala de espera (escritura)
-def registrar_llegada(atencion_id: int) -> int:
-    """Pasa una cita programada a 'en curso'. Devuelve filas afectadas."""
-    id_estado = _id_estado("en curso")
-    return db.ejecutar(
-        "UPDATE atencion_medica SET id_estado = %s WHERE id_atencion = %s",
-        (id_estado, atencion_id),
-    )
-
-
-def asignar_turno(
-    paciente_id: int,
-    medico_id: int,
-    tipo_consulta_nombre: str,
-    especialidad_nombre: str | None,
-    prioridad: str,
-    motivo: str | None = None,
-) -> int:
-    """Crea un turno sin cita (atencion_medica + turno). Devuelve id_atencion."""
-    id_consulta = _id_tipo_consulta(tipo_consulta_nombre)
-    id_especialidad = _id_especialidad(especialidad_nombre) if especialidad_nombre else None
-    id_estado = _id_estado("en espera")
-    ahora = datetime.now().time()
+    """Marca una cita programada como cancelada con motivo obligatorio."""
+    motivo = (motivo or "").strip()
+    if not motivo:
+        raise ValueError("El motivo de cancelación es obligatorio.")
 
     with db.conexion() as con:
         with con.cursor() as cur:
             cur.execute(
                 """
+                SELECT ea.nombre AS estado
+                FROM atencion_medica am
+                         JOIN estado_atencion ea ON ea.id_estado = am.id_estado
+                WHERE am.id_atencion = %s
+                """,
+                (atencion_id,),
+            )
+            fila = cur.fetchone()
+            if not fila:
+                raise ValueError("Cita no encontrada.")
+            if fila["estado"] != "programada":
+                raise ValueError(
+                    f"Solo se pueden cancelar citas programadas (estado actual: {fila['estado']})."
+                )
+
+            cur.execute(
+                """
+                UPDATE atencion_medica
+                SET id_estado = (SELECT id_estado FROM estado_atencion WHERE nombre = 'cancelada'),
+                    motivo_cancelacion = %s
+                WHERE id_atencion = %s
+                """,
+                (motivo, atencion_id),
+            )
+            return cur.rowcount
+
+
+def reprogramar_cita(atencion_id: int, fecha, hora: str) -> int:
+    """Reprograma una cita programada conservando su id_atencion y validando cruces."""
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    am.id_medico,
+                    am.id_paciente,
+                    ea.nombre AS estado,
+                    tc.nombre AS tipo_consulta
+                FROM atencion_medica am
+                         JOIN estado_atencion ea ON ea.id_estado = am.id_estado
+                         JOIN tipo_consulta tc ON tc.id_consulta = am.id_consulta
+                WHERE am.id_atencion = %s
+                """,
+                (atencion_id,),
+            )
+            fila = cur.fetchone()
+            if not fila:
+                raise ValueError("Cita no encontrada.")
+            if fila["estado"] != "programada":
+                raise ValueError(
+                    f"Solo se pueden reprogramar citas programadas (estado actual: {fila['estado']})."
+                )
+
+            dur = DURACION_TIPO.get(fila["tipo_consulta"], 30)
+            h_inicio = datetime.strptime(hora, "%H:%M").time()
+            h_fin = (datetime.combine(date.today(), h_inicio) + timedelta(minutes=dur)).time()
+
+            _validar_disponibilidad_cita(
+                cur,
+                fila["id_medico"],
+                fila["id_paciente"],
+                fecha,
+                h_inicio,
+                h_fin,
+                excluir_atencion_id=atencion_id,
+            )
+
+            cur.execute(
+                """
+                UPDATE atencion_medica
+                SET fecha_atencion = %s, hora_inicio = %s, hora_fin = %s
+                WHERE id_atencion = %s
+                """,
+                (fecha, h_inicio, h_fin, atencion_id),
+            )
+            return cur.rowcount
+
+# ---------------------------------------------------------------- Sala de espera (escritura)
+def registrar_llegada(atencion_id: int) -> int:
+    """Valida que la cita sea programada de hoy y la pasa a 'en curso'."""
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    am.fecha_atencion,
+                    ea.nombre AS estado,
+                    (am.fecha_atencion = CURRENT_DATE) AS es_hoy
+                FROM atencion_medica am
+                         JOIN estado_atencion ea ON ea.id_estado = am.id_estado
+                WHERE am.id_atencion = %s
+                """,
+                (atencion_id,),
+            )
+            fila = cur.fetchone()
+            if not fila:
+                raise ValueError("Cita no encontrada.")
+            if fila["estado"] in ("en curso", "finalizada"):
+                raise ValueError("La llegada de esta cita ya fue registrada.")
+            if fila["estado"] == "cancelada":
+                raise ValueError("No se puede registrar la llegada de una cita cancelada.")
+            if fila["estado"] != "programada":
+                raise ValueError(f"La atención no está programada (estado actual: {fila['estado']}).")
+            if not fila["es_hoy"]:
+                raise ValueError(
+                    f"Solo se puede registrar la llegada de citas de hoy "
+                    f"(fecha de la cita: {fila['fecha_atencion']})."
+                )
+
+            cur.execute(
+                """
+                UPDATE atencion_medica
+                SET id_estado = (SELECT id_estado FROM estado_atencion WHERE nombre = 'en curso')
+                WHERE id_atencion = %s
+                """,
+                (atencion_id,),
+            )
+            return cur.rowcount
+
+
+def asignar_turno(
+        paciente_id: int,
+        medico_id: int,
+        tipo_consulta_nombre: str,
+        especialidad_nombre: str | None,
+        prioridad: str,
+        motivo: str | None = None,
+) -> int:
+    """Crea un turno sin cita (atencion_medica + turno) en una sola transacción."""
+    id_consulta = _id_tipo_consulta(tipo_consulta_nombre)
+    id_especialidad = _id_especialidad(especialidad_nombre) if especialidad_nombre else None
+    id_estado = _id_estado("en espera")
+    ahora = datetime.now().time().replace(microsecond=0)
+    dia_hoy = _dia(date.today())
+    prio_db = "urgente" if (prioridad or "").startswith("Alta") else "normal"
+
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            # 1. Validar que el médico esté activo y tenga bloque de horario en este momento
+            cur.execute(
+                """
+                SELECT 1
+                FROM personal p
+                         JOIN horario_medico hm ON hm.id_medico = p.id_personal
+                WHERE p.id_personal = %s
+                  AND p.estado_laboral = 'activo'
+                  AND hm.estado = 'activo'
+                  AND hm.dia_semana = %s
+                  AND hm.hora_inicio <= %s
+                  AND hm.hora_fin > %s
+                    LIMIT 1
+                """,
+                (medico_id, dia_hoy, ahora, ahora),
+            )
+            if not cur.fetchone():
+                raise ValueError("El médico seleccionado no está disponible en este horario.")
+
+            # 2. Validar que el médico no tenga ya una atención 'en curso'
+            cur.execute(
+                """
+                SELECT 1
+                FROM atencion_medica am
+                         JOIN estado_atencion ea ON ea.id_estado = am.id_estado
+                WHERE am.id_medico = %s
+                  AND am.fecha_atencion = CURRENT_DATE
+                  AND ea.nombre = 'en curso'
+                    LIMIT 1
+                """,
+                (medico_id,),
+            )
+            if cur.fetchone():
+                raise ValueError("El médico ya tiene una atención en curso en este momento.")
+
+            # 3. Insertar en atencion_medica y obtener el ID generado
+            cur.execute(
+                """
                 INSERT INTO atencion_medica
-                    (fecha_atencion, hora_inicio, motivo_consulta,
-                     id_paciente, id_medico, id_consulta, id_especialidad, id_estado)
+                (fecha_atencion, hora_inicio, motivo_consulta,
+                 id_paciente, id_medico, id_consulta, id_especialidad, id_estado)
                 VALUES (CURRENT_DATE, %s, %s, %s, %s, %s, %s, %s)
-                RETURNING id_atencion
+                    RETURNING id_atencion
                 """,
                 (ahora, motivo, paciente_id, medico_id, id_consulta, id_especialidad, id_estado),
             )
             id_atencion = cur.fetchone()["id_atencion"]
-            numero = _numero_turno_siguiente()
+
+            # 4. Calcular el consecutivo diario e insertar en turno usando la misma transacción
             cur.execute(
-                "INSERT INTO turno (id_atencion, numero_turno, prioridad, hora_llegada) "
-                "VALUES (%s, %s, %s, %s)",
-                (id_atencion, numero, "urgente" if prioridad.startswith("Alta") else "normal", ahora),
+                """
+                SELECT COALESCE(MAX(t.numero_turno), 0) + 1 AS sig
+                FROM turno t
+                         JOIN atencion_medica am ON am.id_atencion = t.id_atencion
+                WHERE am.fecha_atencion = CURRENT_DATE
+                """
+            )
+            numero = int(cur.fetchone()["sig"])
+
+            cur.execute(
+                """
+                INSERT INTO turno (id_atencion, numero_turno, prioridad, hora_llegada)
+                VALUES (%s, %s, %s, %s)
+                """,
+                (id_atencion, numero, prio_db, ahora),
             )
     return id_atencion
 
