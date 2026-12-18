@@ -1,5 +1,7 @@
 """Registrar, buscar y consultar pacientes (historia 4)."""
 
+from datetime import date
+
 import streamlit as st
 
 from app import auth
