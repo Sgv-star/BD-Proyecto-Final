@@ -147,33 +147,13 @@ def autenticar(usuario: str, clave: str) -> tuple[bool, str, dict | None]:
 
 
 def usuarios() -> list[dict]:
-    """Cuentas del sistema (sin contrase\u00f1as) para la pantalla de Usuarios.
+    """Cuentas del sistema (sin contraseñas) para la pantalla de Usuarios.
 
     Claves: {id, usuario, nombre, rol, activo}.
     """
-    sql = """
-        SELECT
-            u.id_usuario,
-            u.username,
-            u.estado,
-            a.nivel_acceso,
-            p.nombre_completo
-        FROM usuario_sistema u
-        JOIN administrativo a ON a.id_personal = u.id_personal
-        JOIN vw_personal_detalle p ON p.id_personal = u.id_personal
-        ORDER BY u.username
-    """
-    filas = db.consulta(sql)
-    return [
-        {
-            "id": f["id_usuario"],
-            "usuario": f["username"],
-            "nombre": f["nombre_completo"],
-            "rol": ROLES.get(f["nivel_acceso"], f["nivel_acceso"]),
-            "activo": f["estado"] == "activo",
-        }
-        for f in filas
-    ]
+    # PENDIENTE: usuario_sistema + administrativo + vw_personal_detalle,
+    # ordenado por username.
+    raise NotImplementedError("usuarios(): falta la consulta de cuentas")
 
 
 # ---------------------------------------------------------------- Catalogos
@@ -303,161 +283,59 @@ def disponibles(especialidad: str, fecha: date) -> list[dict]:
     """Médicos activos de la especialidad con un bloque de horario ese día.
 
     Claves: {id, nombre, consultorio, bloques}; `bloques` trae un solo bloque con
-    la primera hora de inicio y la última de fin del día consultado.
+    la primera hora de inicio y la última de fin del día consultado. Sin médicos,
+    la lista va vacía y la pantalla muestra «Sin médicos disponibles».
     """
-    dia = _dia(fecha)
-    sql = """
-        SELECT
-            p.id_personal,
-            p.nombre_completo,
-            p.consultorio,
-            MIN(h.hora_inicio) AS desde,
-            MAX(h.hora_fin) AS hasta
-        FROM vw_personal_detalle p
-        JOIN medico_especialidad me ON me.id_medico = p.id_personal
-        JOIN especialidad e ON e.id_especialidad = me.id_especialidad
-        JOIN horario_medico h ON h.id_medico = p.id_personal
-        WHERE p.tipo_personal = 'medico'
-          AND p.estado_laboral = 'activo'
-          AND e.nombre = %s
-          AND e.estado = 'activo'
-          AND h.estado = 'activo'
-          AND h.dia_semana = %s
-        GROUP BY p.id_personal, p.nombre_completo, p.consultorio
-        ORDER BY p.nombre_completo
-    """
-    filas = db.consulta(sql, (especialidad, dia))
-    return [
-        {
-            "id": f["id_personal"],
-            "nombre": f["nombre_completo"],
-            "consultorio": f["consultorio"] or "",
-            "bloques": [(dia.capitalize(), _hora_texto(f["desde"]), _hora_texto(f["hasta"]))],
-        }
-        for f in filas
-    ]
+    # PENDIENTE: vw_personal_detalle + horario_medico + medico_especialidad +
+    # especialidad, filtrando por nombre de especialidad y dia_semana.
+    raise NotImplementedError("disponibles(): falta la consulta de disponibilidad")
 
 
 # ---------------------------------------------------------------- Pacientes
-def _pacientes_detalle(where_sql: str = "", params: tuple = ()) -> list[dict]:
+def _pacientes_detalle() -> list[dict]:
     """Pacientes con su cobertura (afiliado, convenio o particular).
 
     Claves: {id, tipo_doc, documento, nombre, nacimiento, genero, categoria,
     aseguradora, afiliacion, regimen, tipo_afiliacion, copago, convenio,
     codigo_empleado, telefonos, email, ciudad, codeudores}.
+
+    Notas del modelo:
+    - `vw_paciente_detalle` no trae el municipio: se lee de `paciente`.
+    - La categoría se deduce de la jerarquía: fila en `afiliado` -> Afiliado,
+      fila en `paciente_convenio` -> Convenio, si no -> Particular.
+    - `telefonos` es una lista (tabla `paciente_telefono`).
+    - `codeudores` son los ids de los pacientes cuyo `id_codeudor` apunta a este.
     """
-    sql = f"""
-        SELECT
-            p.id_paciente,
-            p.tipo_documento,
-            p.numero_documento,
-            p.nombre_completo,
-            p.nacimiento,
-            p.sexo,
-            p.correo,
-            p.categoria,
-            pa.municipio,
-            a.numero_afiliacion,
-            a.tipo_afiliacion,
-            a.regimen,
-            aseg.razon_social AS aseguradora,
-            aseg.valor_copago,
-            pc.codigo_empleado,
-            ec.razon_social_empresa AS convenio,
-            COALESCE(tels.telefonos, ARRAY[]::text[]) AS telefonos,
-            COALESCE(cods.codeudores, ARRAY[]::int[]) AS codeudores
-        FROM vw_paciente_detalle p
-        JOIN paciente pa ON pa.id_paciente = p.id_paciente
-        LEFT JOIN afiliado a ON a.id_paciente = p.id_paciente
-        LEFT JOIN aseguradora aseg ON aseg.id_aseguradora = a.id_aseguradora
-        LEFT JOIN paciente_convenio pc ON pc.id_paciente = p.id_paciente
-        LEFT JOIN convenio cv ON cv.id_convenio = pc.id_convenio
-        LEFT JOIN empresa_convenio ec ON ec.nit_empresa = cv.nit_empresa
-        LEFT JOIN LATERAL (
-            SELECT ARRAY_AGG(pt.telefono ORDER BY pt.telefono) AS telefonos
-            FROM paciente_telefono pt
-            WHERE pt.id_paciente = p.id_paciente
-        ) tels ON TRUE
-        LEFT JOIN LATERAL (
-            SELECT ARRAY_AGG(p2.id_paciente ORDER BY p2.id_paciente) AS codeudores
-            FROM paciente p2
-            WHERE p2.id_codeudor = p.id_paciente
-        ) cods ON TRUE
-        {where_sql}
-        ORDER BY p.nombre_completo
-    """
-    filas = db.consulta(sql, params)
-    categoria_map = {"afiliado": "Afiliado", "convenio": "Convenio", "particular": "Particular"}
-    genero_map = {"F": "Femenino", "M": "Masculino", "O": "Otro"}
-    salida = []
-    for f in filas:
-        salida.append({
-            "id": f["id_paciente"],
-            "tipo_doc": f["tipo_documento"],
-            "documento": f["numero_documento"],
-            "nombre": f["nombre_completo"],
-            "nacimiento": f["nacimiento"],
-            "genero": genero_map.get(f["sexo"], f["sexo"]),
-            "categoria": categoria_map.get((f["categoria"] or "").lower(), f["categoria"] or "Particular"),
-            "aseguradora": f["aseguradora"],
-            "afiliacion": f["numero_afiliacion"],
-            "regimen": f["regimen"],
-            "tipo_afiliacion": f["tipo_afiliacion"],
-            "copago": int(f["valor_copago"]) if f["valor_copago"] is not None else 0,
-            "convenio": f["convenio"],
-            "codigo_empleado": f["codigo_empleado"],
-            "telefonos": list(f["telefonos"] or []),
-            "email": f["correo"],
-            "ciudad": f["municipio"],
-            "codeudores": list(f["codeudores"] or []),
-        })
-    return salida
+    # PENDIENTE: vw_paciente_detalle + paciente + afiliado/aseguradora +
+    # paciente_convenio/convenio/empresa_convenio, más paciente_telefono.
+    raise NotImplementedError("_pacientes_detalle(): falta la consulta de pacientes")
 
 
 def pacientes(filtro: str = "") -> list[dict]:
     """Pacientes cuyo documento o nombre coincide con el filtro (vacío: todos).
 
     Claves: {id, nombre, documento, categoria, nacimiento}. La búsqueda por
-    documento debe ignorar puntos y espacios (��1.114.567.890�� = ��1114567890��).
+    documento debe ignorar puntos y espacios («1.114.567.890» = «1114567890»).
     """
     if not filtro.strip():
-        filas = _pacientes_detalle()
-    else:
-        limpio = filtro.replace(".", "").replace(" ", "").strip()
-        patron = f"%{limpio}%"
-        patron_nom = f"%{filtro.strip()}%"
-        where = """
-            WHERE REPLACE(REPLACE(p.numero_documento, '.', ''), ' ', '') ILIKE %s
-               OR p.nombre_completo ILIKE %s
-        """
-        filas = _pacientes_detalle(where, (patron, patron_nom))
-    return [
-        {
-            "id": p["id"],
-            "nombre": p["nombre"],
-            "documento": p["documento"],
-            "categoria": p["categoria"],
-            "nacimiento": p["nacimiento"],
-        }
-        for p in filas
-    ]
+        return _pacientes_detalle()
+    # PENDIENTE: SELECT con LIKE sobre el documento normalizado y el nombre.
+    raise NotImplementedError("pacientes(): falta la consulta de búsqueda")
 
 
 def paciente(pid: int) -> dict | None:
-    filas = _pacientes_detalle("WHERE p.id_paciente = %s", (pid,))
-    return filas[0] if filas else None
+    return next((p for p in _pacientes_detalle() if p["id"] == pid), None)
 
 
 def paciente_por_doc(documento: str) -> dict | None:
     """Busca por documento exacto, ignorando puntos y espacios."""
-    limpio = (documento or "").replace(".", "").replace(" ", "").strip()
+    limpio = (documento or "").replace(".", "").replace(" ", "")
     if not limpio:
         return None
-    filas = _pacientes_detalle(
-        "WHERE REPLACE(REPLACE(p.numero_documento, '.', ''), ' ', '') = %s",
-        (limpio,),
-    )
-    return filas[0] if filas else None
+    # PENDIENTE: SELECT del id_paciente por documento normalizado y devolver
+    # `paciente(id)`; si no existe, None.
+    raise NotImplementedError("paciente_por_doc(): falta la consulta por documento")
+
 
 # ---------------------------------------------------------------- Convenios y costos
 def convenio(empresa: str) -> dict | None:
@@ -1469,73 +1347,15 @@ def eliminar_bloque(id_horario: int) -> int:
 
 # ---------------------------------------------------------------- Usuarios (escritura)
 def crear_usuario(id_personal: int, username: str, password: str, rol: str) -> int:
-    """Crea una cuenta de usuario para un administrativo. Devuelve id_usuario.
-
-    Valida que el personal exista y sea administrativo, actualiza su nivel de acceso
-    (3FN: el rol vive en administrativo.nivel_acceso) y crea la cuenta con hash.
-    """
-    username = (username or "").strip()
-    if not username:
-        raise ValueError("El usuario es obligatorio.")
-    if not password:
-        raise ValueError("La contrase\u00f1a es obligatoria.")
-    rol_db = {
-        "Recepcionista": "recepcionista",
-        "Administrador": "administrador",
-        "Direcci\u00f3n": "direccion",
-        "Direccion": "direccion",
-    }.get(rol, (rol or "").strip().lower())
-    if rol_db not in ("recepcionista", "administrador", "direccion"):
-        raise ValueError("Rol inv\u00e1lido. Use Recepcionista, Administrador o Direcci\u00f3n.")
-
-    with db.conexion() as con:
-        with con.cursor() as cur:
-            cur.execute(
-                "SELECT id_personal, nivel_acceso FROM administrativo WHERE id_personal = %s",
-                (id_personal,),
-            )
-            adm = cur.fetchone()
-            if not adm:
-                raise ValueError("El empleado seleccionado no es personal administrativo.")
-            cur.execute(
-                "SELECT id_usuario FROM usuario_sistema WHERE id_personal = %s",
-                (id_personal,),
-            )
-            if cur.fetchone():
-                raise ValueError("Ese empleado ya tiene una cuenta de usuario.")
-            cur.execute(
-                "UPDATE administrativo SET nivel_acceso = %s WHERE id_personal = %s",
-                (rol_db, id_personal),
-            )
-            try:
-                cur.execute(
-                    """
-                    INSERT INTO usuario_sistema (username, password_hash, estado, id_personal)
-                    VALUES (%s, %s, 'activo', %s)
-                    RETURNING id_usuario
-                    """,
-                    (username, generate_password_hash(password), id_personal),
-                )
-            except Exception as exc:
-                msg = str(exc)
-                if "usuario_sistema_username_key" in msg:
-                    raise ValueError("Ese nombre de usuario ya est\u00e1 en uso.") from exc
-                if "usuario_sistema_id_personal_key" in msg:
-                    raise ValueError("Ese empleado ya tiene una cuenta de usuario.") from exc
-                raise
-            return int(cur.fetchone()["id_usuario"])
-
-
-def cambiar_estado_usuario(id_usuario: int, activo: bool) -> int:
-    """Activa o desactiva una cuenta de usuario. Devuelve filas afectadas."""
-    estado = "activo" if activo else "inactivo"
-    filas = db.ejecutar(
-        "UPDATE usuario_sistema SET estado = %s WHERE id_usuario = %s",
-        (estado, id_usuario),
+    """Crea una cuenta de usuario para un administrativo. Devuelve id_usuario."""
+    from werkzeug.security import generate_password_hash
+    return _insert_returning(
+        """
+        INSERT INTO usuario_sistema (username, password_hash, estado, id_personal)
+        VALUES (%s, %s, 'activo', %s) RETURNING id_usuario
+        """,
+        (username, generate_password_hash(password), id_personal),
     )
-    if filas == 0:
-        raise ValueError("Usuario no encontrado.")
-    return filas
 
 
 def conectada() -> bool:

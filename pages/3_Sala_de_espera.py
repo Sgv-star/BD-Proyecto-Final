@@ -15,7 +15,7 @@ guard("Recepcionista")
 
 c.page_header("Sala de espera", "Registre la llegada de las citas y asigne turnos sin cita", "Recepción")
 
-llegadas = [x for x in d.citas_hoy() if x["estado"] in ("programada", "por llegar")]
+llegadas = [x for x in d.citas_hoy() if x["estado"] == "programada"]
 k = st.columns(4)
 k[0].markdown(c.kpi("Por llegar", str(len(llegadas)), "citas programadas hoy", "clock"), unsafe_allow_html=True)
 k[1].markdown(c.kpi("En espera", str(len(d.turnos())), "turnos sin cita", "waiting", "warn"), unsafe_allow_html=True)
@@ -30,7 +30,7 @@ with col_llegada, st.container(border=True):
     c.section("Control de llegada", d.fecha_larga(d.HOY))
     filas = []
     for cita in d.citas_hoy():
-        if cita["estado"] not in ("programada", "por llegar", "en curso"):
+        if cita["estado"] not in ("programada", "en curso"):
             continue
         pac = d.paciente(cita["paciente_id"])
         med = d.medico(cita["medico_id"])
@@ -47,7 +47,7 @@ with col_llegada, st.container(border=True):
                  opciones or ["No hay citas programadas pendientes"],
                  label_visibility="collapsed")
     if st.button("Registrar llegada", type="primary", use_container_width=True):
-        citas_prog = [x for x in d.citas_hoy() if x["estado"] in ("programada", "por llegar")]
+        citas_prog = [x for x in d.citas_hoy() if x["estado"] == "programada"]
         cita_sel = next((x for x in citas_prog
                          if f"{x['hora']} · {d.paciente(x['paciente_id'])['nombre']}" == llegada_sel), None)
         if not cita_sel:
@@ -75,28 +75,20 @@ with col_turno, st.container(border=True):
             st.error("Paciente no registrado. Regístrelo en «Pacientes».")
         else:
             try:
-                # Asignar al primer médico activo con horario activo hoy.
-                dias = ["lunes","martes","miercoles","jueves","viernes","sabado","domingo"]
-                dia = dias[d.HOY.weekday()]
-                horarios_hoy = [h for h in d.horarios() if h.get("activo") and str(h.get("dia", "")).lower() == dia]
-                med_sel = None
-                for h in horarios_hoy:
-                    med_sel = d.medico(h["medico_id"])
-                    if med_sel:
-                        break
-                if not med_sel:
-                    st.error("No hay médicos con horario activo hoy para asignar el turno.")
+                meds = d.disponibles(tipo, d.HOY)
+                if not meds:
+                    st.error("Sin médicos disponibles para este tipo de consulta hoy.")
                 else:
+                    m = meds[0]
                     id_at = d.asignar_turno(
                         paciente_id=pac["id"],
-                        medico_id=med_sel["id"],
+                        medico_id=m["id"],
                         tipo_consulta_nombre=tipo,
                         especialidad_nombre=None,
                         prioridad=prioridad,
                         motivo=None,
                     )
-                    st.success(f"Turno asignado (atención #{id_at}). {pac['nombre']} pasa a la cola de espera con {med_sel['nombre']}.")
-                    st.rerun()
+                    st.success(f"Turno asignado. {pac['nombre']} pasa a la cola de espera con {m['nombre']}.")
             except ValueError as exc:
                 st.error(str(exc))
 

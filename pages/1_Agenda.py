@@ -18,7 +18,7 @@ c.page_header("Agenda médica", d.fecha_larga(d.HOY) + " · jornada 07:00 – 18
 
 # -------------------------------------------------- KPIs del día
 citas = d.citas_hoy()
-programadas = sum(1 for x in citas if x["estado"] in ("programada", "por llegar"))
+programadas = sum(1 for x in citas if x["estado"] == "programada")
 en_curso = sum(1 for x in citas if x["estado"] == "en curso")
 finalizadas = sum(1 for x in citas if x["estado"] == "finalizada")
 ocupacion = round(len(citas) / 33 * 100)
