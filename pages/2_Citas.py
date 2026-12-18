@@ -113,9 +113,11 @@ with tab_semana:
                         if accion == "Cancelar":
                             d.cancelar_cita(cita_sel["id"], motivo.strip())
                             st.success(f"Cita cancelada (motivo: {motivo}).")
+                            st.rerun()
                         else:
                             d.reprogramar_cita(cita_sel["id"], nueva_fecha, hora_nueva)
                             st.success(f"Cita reprogramada para {d.fecha_es(nueva_fecha)} a las {hora_nueva}.")
+                            st.rerun()
                     except ValueError as exc:
                         st.error(str(exc))
 
