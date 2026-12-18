@@ -54,7 +54,8 @@ with tab_buscar:
             info[0].markdown(c.kpi("Edad", f"{d.edad(found['nacimiento'])} años", d.fecha_es(found["nacimiento"]), "patient"), unsafe_allow_html=True)
             info[1].markdown(c.kpi("Documento", found["documento"], found["tipo_doc"], "list"), unsafe_allow_html=True)
             info[2].markdown(c.kpi("Ciudad", found["ciudad"], "procedencia", "home"), unsafe_allow_html=True)
-            info[3].markdown(c.kpi("Teléfonos", str(len(found["telefonos"])), found["telefonos"][0], "phone"), unsafe_allow_html=True)
+            primer_tel = found["telefonos"][0] if found["telefonos"] else "Sin teléfono"
+            info[3].markdown(c.kpi("Teléfonos", str(len(found["telefonos"])), primer_tel, "phone"), unsafe_allow_html=True)
 
             st.write("")
             det = st.columns(2)
@@ -80,21 +81,30 @@ with tab_buscar:
                        + ([c.row("✉️", found["email"], "Correo", "")] if found["email"] else []))
 
 # ---------------------------------------------------------------- Registrar
+# ---------------------------------------------------------------- Registrar
 with tab_registrar:
     with st.container(border=True):
         c.section("Nuevo paciente")
+        if msg_ok := st.session_state.pop("paciente_registrado_msg", None):
+            st.success(msg_ok)
+
+        categoria = st.selectbox("Categoría", ["Particular", "Afiliado", "Convenio"])
+
         with st.form("nuevo_paciente", border=False):
             f1, f2, f3 = st.columns(3)
             tipo_doc = f1.selectbox("Tipo de documento", ["CC", "CE", "TI", "PA", "RC"])
             num_doc = f2.text_input("Número de documento", placeholder="Obligatorio y único")
             genero = f3.selectbox("Género", ["Femenino", "Masculino", "Otro"])
             nombre = st.text_input("Nombre completo", placeholder="Nombres y apellidos")
-            g1, g2, g3 = st.columns(3)
-            nacimiento = g1.date_input("Fecha de nacimiento", value=d.date(1990, 1, 1))
+            g1, g2 = st.columns(2)
+            nacimiento = g1.date_input("Fecha de nacimiento", value=date(1990, 1, 1), max_value=d.HOY)
             ciudad = g2.selectbox("Ciudad", d.CIUDADES)
-            categoria = g3.selectbox("Categoría", ["Afiliado", "Particular", "Convenio"])
             email = st.text_input("Correo electrónico (opcional)")
-            telefonos = st.text_input("Teléfonos", placeholder="Separe varios con coma")
+            telefonos = st.text_input("Teléfonos", placeholder="Separe varios con coma (ej. 3101234567, 3207654321)")
+
+            aseguradora = afiliacion = regimen = tipo_afiliacion = None
+            copago = 0
+            convenio = codigo_empleado = None
 
             if categoria == "Afiliado":
                 st.markdown('<div class="sv-eyebrow" style="margin-top:.6rem">Datos de afiliación</div>',
@@ -102,7 +112,7 @@ with tab_registrar:
                 a1, a2, a3, a4 = st.columns(4)
                 aseguradora = a1.selectbox("Aseguradora", [x["razon_social"] for x in d.aseguradoras() if x["activa"]])
                 afiliacion = a2.text_input("Número de afiliación")
-                regimen = a3.selectbox("Régimen", ["Contributivo", "Subsidiado"])
+                regimen = a3.selectbox("Régimen", ["Contributivo", "Subsidiado", "Especial"])
                 tipo_afiliacion = a4.selectbox("Tipo de afiliación", ["Cotizante", "Beneficiario"])
                 copago = st.number_input("Valor de copago", min_value=0, step=1000, value=12000)
             elif categoria == "Convenio":
@@ -113,7 +123,7 @@ with tab_registrar:
                 codigo_empleado = v2.text_input("Código de empleado")
 
             if st.form_submit_button("Guardar paciente", type="primary", use_container_width=True):
-                if not num_doc or not nombre:
+                if not num_doc.strip() or not nombre.strip():
                     st.error("Tipo y número de documento y nombre completo son obligatorios.")
                 elif d.paciente_por_doc(num_doc):
                     st.error("Ya existe un paciente con ese documento.")
@@ -121,25 +131,26 @@ with tab_registrar:
                     try:
                         telefonos_lista = [t.strip() for t in (telefonos or "").split(",") if t.strip()]
                         kwargs = dict(
-                            tipo_doc=tipo_doc, numero_documento=num_doc, nombre=nombre,
+                            tipo_doc=tipo_doc, numero_documento=num_doc.strip(), nombre=nombre.strip(),
                             nacimiento=nacimiento, genero=genero, ciudad=ciudad,
-                            categoria=categoria, email=email or None, telefonos=telefonos_lista,
+                            categoria=categoria, email=email.strip() or None, telefonos=telefonos_lista,
                         )
                         if categoria == "Afiliado":
                             kwargs.update(
-                                numero_afiliacion=afiliacion,
-                                tipo_afiliacion=tipo_afiliacion,
-                                regimen=regimen,
+                                numero_afiliacion=afiliacion.strip(),
+                                tipo_afiliacion=tipo_afiliacion.lower(),
+                                regimen=regimen.lower(),
                                 id_aseguradora=next(a["id"] for a in d.aseguradoras() if a["razon_social"] == aseguradora),
                                 copago=int(copago),
                             )
                         elif categoria == "Convenio":
                             kwargs.update(
-                                codigo_empleado=codigo_empleado,
+                                codigo_empleado=codigo_empleado.strip(),
                                 id_convenio=next(c["id"] for c in d.convenios() if c["empresa"] == convenio),
                             )
                         pid = d.registrar_paciente(**kwargs)
-                        st.success(f"Paciente registrado correctamente (ID {pid}).")
+                        st.session_state["paciente_registrado_msg"] = f"Paciente registrado correctamente (ID {pid})."
+                        st.rerun()
                     except ValueError as exc:
                         st.error(str(exc))
                     except StopIteration:

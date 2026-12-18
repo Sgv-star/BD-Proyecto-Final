@@ -59,7 +59,7 @@ with tab_nuevo:
                 m1, m2, m3 = st.columns(3)
                 registro_medico = m1.text_input("Registro médico")
                 consultorio = m2.text_input("Consultorio")
-                especialidades_sel = m3.multiselect("Especialidades", [e["nombre"] for e in d.especialidades() if e["activa"]])
+                especialidades_sel = m3.multiselect("Especialidades", esp_activas)
                 cargo = None
                 nivel_acc = None
                 username = None

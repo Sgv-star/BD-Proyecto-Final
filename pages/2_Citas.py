@@ -22,24 +22,25 @@ with tab_nueva:
     col_form, col_resumen = st.columns([1.25, 1], gap="large")
     with col_form, st.container(border=True):
         c.section("Datos de la cita")
+        col_f1, col_f2 = st.columns(2)
+        esp = col_f1.selectbox("Especialidad", [e["nombre"] for e in d.especialidades() if e["activa"]])
+        fecha = col_f2.date_input("Fecha", value=d.HOY)
+        medicos = [m["nombre"] for m in d.disponibles(esp, fecha)]
+
         with st.form("nueva_cita", border=False):
             doc = st.text_input("Documento del paciente", placeholder="Ej. 1.112.345.678")
-            pac = d.paciente_por_doc(doc) if doc else None
             tipo = st.selectbox("Tipo de consulta", [t["tipo"] for t in d.tipos_consulta()])
-            esp = st.selectbox("Especialidad", [e["nombre"] for e in d.especialidades() if e["activa"]])
-            medicos = [m["nombre"] for m in d.disponibles(esp, d.HOY)]
             medico = st.selectbox("Médico", medicos or ["Sin médicos disponibles"], disabled=not medicos)
-            col1, col2 = st.columns(2)
-            fecha = col1.date_input("Fecha", value=d.HOY)
-            hora = col2.selectbox("Hora", d.slots_del_dia(fecha))
+            hora = st.selectbox("Hora", d.slots_del_dia(fecha))
             canal = st.radio("Canal de agendamiento", ["Presencial", "Teléfono", "WhatsApp"], horizontal=True)
             guardar = st.form_submit_button("Agendar cita", type="primary", use_container_width=True)
 
         if guardar:
+            pac = d.paciente_por_doc(doc) if doc else None
             if not pac:
                 st.error("Paciente no registrado. Búsquelo o regístrelo en «Pacientes».")
             elif not medicos:
-                st.error("Sin médicos disponibles para esa especialidad.")
+                st.error("Sin médicos disponibles para esa especialidad en esa fecha.")
             else:
                 try:
                     m = next(x for x in d._medicos() if x["nombre"] == medico)
