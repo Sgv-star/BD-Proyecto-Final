@@ -127,6 +127,10 @@ def citas_hoy() -> list[dict]:
     documento, medico_id, medico, tipo, especialidad, estado, canal, llegada, motivo}."""
 
 
+def atenciones_sin_factura(desde: date | None = None) -> list[dict]:
+    """Atenciones en curso/finalizadas sin factura desde una fecha hasta hoy."""
+
+
 def citas_semana() -> list[dict]:
     """Citas de hoy a los proximos 7 dias, con las mismas claves."""
 
@@ -146,17 +150,23 @@ def cargos() -> list[dict]:
     categoria, cantidad, unitario, fecha}."""
 
 
+def cargar_servicio(atencion_id: int, servicio_nombre: str, cantidad: int,
+                    valor_unitario: float | None = None,
+                    fecha_atencion: date | None = None) -> int:
+    """Agrega servicio solo a una atención en curso sin factura."""
+
+
 def facturas() -> list[dict]:
     """{num, id, atencion_id, paciente_id, fecha, consulta, descuento, servicios, estado,
     medio, cargos, pagado}."""
 
 
-def generar_factura(atencion_id: int) -> int:
+def generar_factura(atencion_id: int, fecha_atencion: date | None = None) -> int:
     """Finaliza una atención en curso y devuelve el numero_factura generado."""
 
 
 def deudas() -> list[dict]:
-    """{id, paciente_id, factura, inicial, saldo, registro, vence, codeudores}."""
+    """{id, numero_factura, paciente_id, factura, inicial, saldo, registro, vence, codeudores}."""
 
 
 def registrar_deuda(numero_factura: int, saldo_pendiente: float, fecha_vencimiento) -> int:

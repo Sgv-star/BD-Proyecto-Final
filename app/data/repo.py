@@ -598,6 +598,18 @@ def citas_hoy() -> list[dict]:
     return _citas_desde(HOY, HOY, solo_citas=False)
 
 
+def atenciones_sin_factura(desde: date | None = None) -> list[dict]:
+    """Atenciones en curso o finalizadas sin factura, desde la fecha indicada."""
+    desde = desde or HOY - timedelta(days=30)
+    ids_facturadas = {f["atencion_id"] for f in facturas()}
+    return [
+        atencion
+        for atencion in _citas_desde(desde, HOY, solo_citas=False)
+        if atencion["estado"] in ("en curso", "finalizada")
+        and atencion["id"] not in ids_facturadas
+    ]
+
+
 def citas_semana() -> list[dict]:
     """Citas de hoy a los próximos 7 días, las más cercanas primero."""
     return _citas_desde(HOY, HOY + timedelta(days=7))
@@ -738,6 +750,7 @@ def deudas() -> list[dict]:
     return [
         {
             "id": f["id_deuda"],
+            "numero_factura": f["numero_factura"],
             "paciente_id": f["id_paciente"],
             "factura": f"FAC-{f['numero_factura']:05d}",
             "inicial": int(f["monto_inicial"]),
@@ -1537,14 +1550,16 @@ def asignar_turno(
 
 
 # ---------------------------------------------------------------- Facturacion (escritura)
-def generar_factura(atencion_id: int) -> int:
-    """Cierra una atención en curso y genera su factura en una transacción."""
+def generar_factura(atencion_id: int, fecha_atencion: date | None = None) -> int:
+    """Cierra una atención y genera su factura en una transacción."""
+    fecha_atencion = fecha_atencion or HOY
     atencion = next(
-        (a for a in citas_hoy() if a["id"] == atencion_id),
+        (a for a in _citas_desde(fecha_atencion, fecha_atencion, solo_citas=False)
+         if a["id"] == atencion_id),
         None,
     )
-    if not atencion or atencion["estado"] != "en curso":
-        raise ValueError("Solo se puede facturar una atención de hoy que esté en curso.")
+    if not atencion or atencion["estado"] not in ("en curso", "finalizada"):
+        raise ValueError("La atención debe estar en curso o finalizada para facturarla.")
     if any(f["atencion_id"] == atencion_id for f in facturas()):
         raise ValueError("Esta atención ya tiene una factura.")
 
@@ -1553,7 +1568,7 @@ def generar_factura(atencion_id: int) -> int:
         raise ValueError("No se encontró el paciente de la atención.")
     costo = calcular_costo(paciente_actual, atencion["tipo"])
     cargos_atencion = [
-        cargo for cargo in cargos(HOY)
+        cargo for cargo in cargos(fecha_atencion)
         if cargo["cita_id"] == atencion_id
     ]
     total_servicios = sum(cargo["cantidad"] * cargo["unitario"] for cargo in cargos_atencion)
@@ -1567,20 +1582,32 @@ def generar_factura(atencion_id: int) -> int:
                 (atencion_id, costo["base"], costo["descuento"], total_servicios, "pendiente"),
             )
             numero_factura = cur.fetchone()["numero_factura"]
-            cur.execute(
-                "UPDATE atencion_medica SET "
-                "id_estado = (SELECT id_estado FROM estado_atencion WHERE nombre = 'finalizada'), "
-                "hora_fin = CURRENT_TIME WHERE id_atencion = %s",
-                (atencion_id,),
-            )
-            if cur.rowcount != 1:
-                raise ValueError("No se pudo finalizar la atención.")
+            if atencion["estado"] == "en curso":
+                cur.execute(
+                    "UPDATE atencion_medica SET "
+                    "id_estado = (SELECT id_estado FROM estado_atencion WHERE nombre = 'finalizada'), "
+                    "hora_fin = CURRENT_TIME WHERE id_atencion = %s",
+                    (atencion_id,),
+                )
+                if cur.rowcount != 1:
+                    raise ValueError("No se pudo finalizar la atención.")
     return int(numero_factura)
 
 
 def cargar_servicio(atencion_id: int, servicio_nombre: str, cantidad: int,
-                    valor_unitario: float | None = None) -> int:
+                    valor_unitario: float | None = None,
+                    fecha_atencion: date | None = None) -> int:
     """Registra un cargo de servicio adicional a una atencion. Devuelve numero_cargo."""
+    fecha_atencion = fecha_atencion or HOY
+    atencion = next(
+        (a for a in _citas_desde(fecha_atencion, fecha_atencion, solo_citas=False)
+         if a["id"] == atencion_id),
+        None,
+    )
+    if not atencion or atencion["estado"] != "en curso":
+        raise ValueError("Solo se pueden cargar servicios a una atención en curso.")
+    if any(f["atencion_id"] == atencion_id for f in facturas()):
+        raise ValueError("No se pueden agregar servicios después de generar la factura.")
     id_servicio = _id_servicio_por_nombre(servicio_nombre)
     if valor_unitario is None:
         fila = db.consulta_uno(
@@ -1601,9 +1628,33 @@ def cargar_servicio(atencion_id: int, servicio_nombre: str, cantidad: int,
 def registrar_pago(numero_factura: int, medio_pago_nombre: str, valor_pagado: float,
                    referencia: str | None = None) -> int:
     """Registra un pago y actualiza el estado de la factura. Devuelve numero_pago."""
+    if valor_pagado <= 0:
+        raise ValueError("El valor del pago debe ser mayor que cero.")
+    deuda_actual = next(
+        (d for d in deudas() if d["numero_factura"] == numero_factura),
+        None,
+    )
     id_medio = _id_medio_pago_por_nombre(medio_pago_nombre)
     with db.conexion() as con:
         with con.cursor() as cur:
+            cur.execute(
+                "SELECT COALESCE(SUM(valor_pagado), 0) AS total_pagado "
+                "FROM pago WHERE numero_factura = %s",
+                (numero_factura,),
+            )
+            total_pagado = float(cur.fetchone()["total_pagado"])
+            cur.execute(
+                "SELECT valor_consulta - valor_descuento + total_servicios AS total "
+                "FROM factura WHERE numero_factura = %s",
+                (numero_factura,),
+            )
+            factura = cur.fetchone()
+            if not factura:
+                raise ValueError("No se encontró la factura seleccionada.")
+            total = float(factura["total"])
+            saldo = total - total_pagado
+            if valor_pagado > saldo:
+                raise ValueError(f"El pago no puede superar el saldo de {dinero(saldo)}.")
             cur.execute(
                 """
                 INSERT INTO pago
@@ -1615,17 +1666,7 @@ def registrar_pago(numero_factura: int, medio_pago_nombre: str, valor_pagado: fl
                 (valor_pagado, referencia, numero_factura, id_medio),
             )
             numero_pago = cur.fetchone()["numero_pago"]
-            # Recalcular pagado total y estado
-            cur.execute(
-                "SELECT COALESCE(SUM(valor_pagado), 0) AS total_pagado FROM pago WHERE numero_factura = %s",
-                (numero_factura,),
-            )
-            total_pagado = float(cur.fetchone()["total_pagado"])
-            cur.execute(
-                "SELECT valor_consulta - valor_descuento + total_servicios AS total FROM factura WHERE numero_factura = %s",
-                (numero_factura,),
-            )
-            total = float(cur.fetchone()["total"])
+            total_pagado += valor_pagado
             if total_pagado >= total:
                 estado = "pagada"
             elif total_pagado > 0:
@@ -1636,6 +1677,19 @@ def registrar_pago(numero_factura: int, medio_pago_nombre: str, valor_pagado: fl
                 "UPDATE factura SET estado_pago = %s WHERE numero_factura = %s",
                 (estado, numero_factura),
             )
+            if deuda_actual:
+                pagado_antes_de_deuda = max(total - deuda_actual["inicial"], 0)
+                abonado_desde_deuda = max(total_pagado - pagado_antes_de_deuda, 0)
+                cur.execute(
+                    "UPDATE deuda SET "
+                    "saldo_pendiente = GREATEST(0, monto_inicial - %s), "
+                    "estado = CASE "
+                    "WHEN monto_inicial - %s <= 0 THEN 'saldada' "
+                    "WHEN fecha_vencimiento < CURRENT_DATE THEN 'vencida' "
+                    "ELSE 'vigente' END "
+                    "WHERE numero_factura = %s",
+                    (abonado_desde_deuda, abonado_desde_deuda, numero_factura),
+                )
     return numero_pago
 
 

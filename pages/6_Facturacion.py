@@ -17,9 +17,8 @@ c.page_header("Facturación", "Servicios de la atención, factura y registro de 
 # Servicios se cargan mientras la atención sigue abierta; al generar la factura,
 # repo cierra la atención y congela los importes en la factura.
 facturas = d.facturas()
-facturadas = {f["atencion_id"] for f in facturas}
-en_curso = [a for a in d.citas_hoy() if a["estado"] == "en curso"]
-sin_factura = [a for a in en_curso if a["id"] not in facturadas]
+desde = st.date_input("Buscar atenciones sin factura desde", value=d.HOY - timedelta(days=30), max_value=d.HOY)
+sin_factura = d.atenciones_sin_factura(desde)
 
 with st.container(border=True):
     c.section("Atenciones en curso", "cargue servicios y cierre la atención para facturar")
@@ -32,7 +31,7 @@ with st.container(border=True):
         }
         etiqueta = st.selectbox("Atención", list(opciones))
         atencion = opciones[etiqueta]
-        cargos_atencion = [x for x in d.cargos(d.HOY) if x["cita_id"] == atencion["id"]]
+        cargos_atencion = [x for x in d.cargos(desde) if x["cita_id"] == atencion["id"]]
 
         izquierda, derecha = st.columns([1.1, 1], gap="large")
         with izquierda:
@@ -45,7 +44,10 @@ with st.container(border=True):
                     st.text_input("Valor unitario", value=d.dinero(seleccionado["tarifa"]), disabled=True)
                     if st.form_submit_button("Cargar a la atención", type="primary", use_container_width=True):
                         try:
-                            d.cargar_servicio(atencion["id"], servicio, int(cantidad))
+                            d.cargar_servicio(
+                                atencion["id"], servicio, int(cantidad),
+                                fecha_atencion=atencion["fecha"],
+                            )
                             st.success("Servicio cargado a la cuenta del paciente.")
                             st.rerun()
                         except ValueError as exc:
@@ -70,7 +72,7 @@ with st.container(border=True):
 
         if st.button("Cerrar atención y generar factura", type="primary", use_container_width=True):
             try:
-                numero = d.generar_factura(atencion["id"])
+                numero = d.generar_factura(atencion["id"], atencion["fecha"])
                 st.success(f"Atención finalizada. Se generó la factura FAC-{numero:05d}.")
                 st.rerun()
             except ValueError as exc:
@@ -85,7 +87,7 @@ if pendientes:
     paciente = d.paciente(fac["paciente_id"])
     total = fac["consulta"] - fac["descuento"] + fac["servicios"]
     saldo = max(total - fac["pagado"], 0)
-    cargos = [x for x in d.cargos(d.HOY) if x["cita_id"] == fac["atencion_id"]]
+    cargos = [x for x in d.cargos(d.HOY - timedelta(days=3650)) if x["cita_id"] == fac["atencion_id"]]
 
     col_izq, col_fact = st.columns([1.15, 1], gap="large")
     with col_izq, st.container(border=True):
@@ -126,7 +128,7 @@ if pendientes:
                 medios = [m["nombre"] for m in d.medios_pago() if m["activo"]]
                 if medios:
                     medio = st.selectbox("Medio de pago", medios)
-                    valor = st.number_input("Valor recibido", min_value=1, value=saldo, step=1000)
+                    valor = st.number_input("Valor recibido", min_value=1, max_value=saldo, value=saldo, step=1000)
                     referencia = st.text_input("Referencia (opcional)")
                     if st.form_submit_button("Registrar pago", type="primary", use_container_width=True):
                         try:

@@ -4,7 +4,6 @@ import streamlit as st
 
 from app import auth
 from app.data import repo
-from app.data import db
 from app.ui.layout import datos_pendientes
 
 d = datos_pendientes(repo)
@@ -64,18 +63,18 @@ with col_acciones:
         c.section("Registrar abono")
         etiquetas = {f"{dd['factura']} · {d.paciente(dd['paciente_id'])['nombre']}": dd for dd, _ in lista}
         sel = st.selectbox("Deuda", list(etiquetas) or ["Sin deudas registradas"])
-        monto = st.number_input("Valor del abono", min_value=0, value=20000, step=5000)
+        deuda_sel = etiquetas.get(sel)
+        limite = deuda_sel["saldo"] if deuda_sel else 0
+        monto = st.number_input(
+            "Valor del abono", min_value=0, max_value=limite, value=min(20000, limite), step=5000
+        )
         if st.button("Registrar abono", type="primary", use_container_width=True):
             if sel not in etiquetas:
                 st.error("No hay deudas registradas.")
             else:
                 objetivo = etiquetas[sel]
                 try:
-                    nro = db.consulta_uno(
-                        "SELECT numero_factura FROM deuda WHERE id_deuda = %s",
-                        (objetivo["id"],),
-                    )["numero_factura"]
-                    d.registrar_abono(nro, float(monto), "Efectivo", "ABONO")
+                    d.registrar_abono(objetivo["numero_factura"], float(monto), "Efectivo", "ABONO")
                     if monto >= objetivo["saldo"]:
                         st.success("Deuda saldada.")
                     else:
