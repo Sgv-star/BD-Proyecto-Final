@@ -147,12 +147,20 @@ def cargos() -> list[dict]:
 
 
 def facturas() -> list[dict]:
-    """{num, id, paciente_id, fecha, consulta, descuento, servicios, estado,
+    """{num, id, atencion_id, paciente_id, fecha, consulta, descuento, servicios, estado,
     medio, cargos, pagado}."""
+
+
+def generar_factura(atencion_id: int) -> int:
+    """Finaliza una atención en curso y devuelve el numero_factura generado."""
 
 
 def deudas() -> list[dict]:
     """{id, paciente_id, factura, inicial, saldo, registro, vence, codeudores}."""
+
+
+def registrar_deuda(numero_factura: int, saldo_pendiente: float, fecha_vencimiento) -> int:
+    """Crea una deuda por el saldo pendiente y devuelve id_deuda."""
 
 
 # ---------------------------------------------------------------- Personal

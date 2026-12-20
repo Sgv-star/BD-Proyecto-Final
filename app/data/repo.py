@@ -704,6 +704,7 @@ def facturas() -> list[dict]:
         {
             "num": f"FAC-{f['numero_factura']:05d}",
             "id": f["numero_factura"],
+            "atencion_id": f["id_atencion"],
             "paciente_id": f["id_paciente"],
             "fecha": fecha_es(f["fecha_emision"]),
             "consulta": int(f["valor_consulta"]),
@@ -1536,6 +1537,47 @@ def asignar_turno(
 
 
 # ---------------------------------------------------------------- Facturacion (escritura)
+def generar_factura(atencion_id: int) -> int:
+    """Cierra una atención en curso y genera su factura en una transacción."""
+    atencion = next(
+        (a for a in citas_hoy() if a["id"] == atencion_id),
+        None,
+    )
+    if not atencion or atencion["estado"] != "en curso":
+        raise ValueError("Solo se puede facturar una atención de hoy que esté en curso.")
+    if any(f["atencion_id"] == atencion_id for f in facturas()):
+        raise ValueError("Esta atención ya tiene una factura.")
+
+    paciente_actual = paciente(atencion["paciente_id"])
+    if not paciente_actual:
+        raise ValueError("No se encontró el paciente de la atención.")
+    costo = calcular_costo(paciente_actual, atencion["tipo"])
+    cargos_atencion = [
+        cargo for cargo in cargos(HOY)
+        if cargo["cita_id"] == atencion_id
+    ]
+    total_servicios = sum(cargo["cantidad"] * cargo["unitario"] for cargo in cargos_atencion)
+
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                "INSERT INTO factura (id_atencion, valor_consulta, valor_descuento, "
+                "total_servicios, estado_pago) VALUES (%s, %s, %s, %s, %s) "
+                "RETURNING numero_factura",
+                (atencion_id, costo["base"], costo["descuento"], total_servicios, "pendiente"),
+            )
+            numero_factura = cur.fetchone()["numero_factura"]
+            cur.execute(
+                "UPDATE atencion_medica SET "
+                "id_estado = (SELECT id_estado FROM estado_atencion WHERE nombre = 'finalizada'), "
+                "hora_fin = CURRENT_TIME WHERE id_atencion = %s",
+                (atencion_id,),
+            )
+            if cur.rowcount != 1:
+                raise ValueError("No se pudo finalizar la atención.")
+    return int(numero_factura)
+
+
 def cargar_servicio(atencion_id: int, servicio_nombre: str, cantidad: int,
                     valor_unitario: float | None = None) -> int:
     """Registra un cargo de servicio adicional a una atencion. Devuelve numero_cargo."""
@@ -1598,6 +1640,20 @@ def registrar_pago(numero_factura: int, medio_pago_nombre: str, valor_pagado: fl
 
 
 # ---------------------------------------------------------------- Deudas (escritura)
+def registrar_deuda(numero_factura: int, saldo_pendiente: float, fecha_vencimiento) -> int:
+    """Registra una deuda por el saldo restante de una factura."""
+    if saldo_pendiente <= 0:
+        raise ValueError("El saldo pendiente debe ser mayor que cero.")
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                "INSERT INTO deuda (numero_factura, monto_inicial, saldo_pendiente, fecha_vencimiento) "
+                "VALUES (%s, %s, %s, %s) RETURNING id_deuda",
+                (numero_factura, saldo_pendiente, saldo_pendiente, fecha_vencimiento),
+            )
+            return int(cur.fetchone()["id_deuda"])
+
+
 def registrar_abono(numero_factura: int, valor: float,
                     medio_pago_nombre: str = "Efectivo",
                     referencia: str | None = None) -> int:
