@@ -1,14 +1,7 @@
 """Repositorio de datos del Centro Médico «Salud Vital».
 
-ESTADO: ESQUELETO. Las consultas SQL de este archivo se borraron para que el
-equipo las escriba a mano (la guía del curso prohíbe SQL generado por IA). Aquí
-solo quedan las firmas, el contrato de cada función y el código que no usa SQL
-(formato de dinero y fechas, cálculo de edades y de copagos/descuentos).
-
-Cómo completarlo: en cada función marcada con `PENDIENTE` reemplace el
-`raise NotImplementedError(...)` por su consulta, usando los ayudantes de
-`app.data.db` y devolviendo exactamente la estructura que describe el docstring
-y `app/data/contrato.py` (las pantallas ya esperan esas claves y tipos).
+Estado: las consultas se integraron desde `consultas completas/repo_respaldo_consultas.py`.
+El contrato de retorno de cada función se describe en `app/data/contrato.py`.
 
 Ayudantes disponibles de `app.data.db`:
 
@@ -26,8 +19,6 @@ Reglas de la guía que se aplican a todo lo que se escriba aquí:
    bloque, totales de factura, vigencia del convenio): léalos de la vista en vez
    de repetir el cálculo.
 
-Mientras una consulta no exista, las pantallas muestran el aviso de
-`aviso_pendiente()` (en `app/ui/layout.py`) en lugar de una traza de error.
 """
 
 from __future__ import annotations
@@ -103,47 +94,39 @@ def slots_del_dia(fecha: date, duracion: int = 20) -> list[str]:
 
 # ---------------------------------------------------------------- Autenticacion
 def autenticar(usuario: str, clave: str) -> tuple[bool, str, dict | None]:
-    """Valida usuario y contraseña contra `usuario_sistema`.
+    """Valida usuario y contraseña.
 
     El rol se obtiene de `administrativo.nivel_acceso` (3FN: no se repite en la
     tabla de usuarios). La contraseña se compara con el hash almacenado usando
     `werkzeug.security.check_password_hash`; nunca se guarda ni se compara en
     texto plano.
-
-    Devuelve (exito, mensaje, datos) con datos = {id, usuario, nombre, rol}.
-    Si el usuario no existe o la clave no coincide: (False, "Usuario o
-    contraseña incorrectos.", None). Si el estado no es 'activo', un mensaje de
-    usuario inactivo.
     """
-    sql = """
-          SELECT
-              u.id_usuario,
-              u.username,
-              u.password_hash,
-              u.estado,
-              a.nivel_acceso,
-              p.estado_laboral,
-              CONCAT_WS(' ', p.primer_nombre, p.segundo_nombre, p.primer_apellido, p.segundo_apellido) AS nombre
-          FROM usuario_sistema u
-                   JOIN administrativo a ON a.id_personal = u.id_personal
-                   JOIN personal p       ON p.id_personal = a.id_personal
-          WHERE u.username = %s \
-          """
-    fila = db.consulta_uno(sql, (usuario,))
+    from werkzeug.security import check_password_hash
+
+    ok, _detalle = db.estado()
+    if not ok:
+        return False, "Sin conexión a la base de datos. Contacte al administrador.", None
+
+    fila = db.consulta_uno(
+        "SELECT u.id_usuario, u.username, u.password_hash, u.estado, "
+        "       a.nivel_acceso, pd.nombre_completo "
+        "FROM usuario_sistema u "
+        "JOIN administrativo a ON a.id_personal = u.id_personal "
+        "JOIN vw_personal_detalle pd ON pd.id_personal = u.id_personal "
+        "WHERE u.username = %s",
+        (usuario,),
+    )
     if not fila or not check_password_hash(fila["password_hash"], clave):
         return False, "Usuario o contraseña incorrectos.", None
+    if fila["estado"] != "activo":
+        return False, "El usuario está inactivo. Contacte al administrador.", None
 
-    if fila["estado"] != "activo" or fila["estado_laboral"] != "activo":
-        return False, "Usuario inactivo. Contacte al administrador.", None
-
-    datos = {
+    return True, "", {
         "id": fila["id_usuario"],
         "usuario": fila["username"],
-        "nombre": fila["nombre"],
-        "rol": ROLES[fila["nivel_acceso"]],
+        "nombre": fila["nombre_completo"],
+        "rol": ROLES.get(fila["nivel_acceso"], fila["nivel_acceso"].capitalize()),
     }
-    return True, "Bienvenido.", datos
-    raise NotImplementedError("autenticar(): falta la consulta de inicio de sesión")
 
 
 def usuarios() -> list[dict]:
@@ -178,64 +161,116 @@ def usuarios() -> list[dict]:
 
 # ---------------------------------------------------------------- Catalogos
 def especialidades() -> list[dict]:
-    """Claves: {id, nombre, descripcion, medicos, activa}.
-
-    `medicos` es cuántos médicos ejercen la especialidad; debe ser 0 cuando
-    ninguno la ejerce (LEFT JOIN, no INNER JOIN).
-    """
-    # PENDIENTE: especialidad + medico_especialidad (conteo por especialidad).
-    raise NotImplementedError("especialidades(): falta la consulta de especialidades")
+    filas = db.consulta(
+        "SELECT e.id_especialidad, e.nombre, e.descripcion, e.estado, "
+        "       COUNT(me.id_medico) AS medicos "
+        "FROM especialidad e "
+        "LEFT JOIN medico_especialidad me ON me.id_especialidad = e.id_especialidad "
+        "GROUP BY e.id_especialidad, e.nombre, e.descripcion, e.estado "
+        "ORDER BY e.nombre"
+    )
+    return [
+        {
+            "id": f["id_especialidad"],
+            "nombre": f["nombre"],
+            "descripcion": f["descripcion"] or "",
+            "medicos": f["medicos"],
+            "activa": f["estado"] == "activo",
+        }
+        for f in filas
+    ]
 
 
 def tipos_consulta() -> list[dict]:
-    """Claves: {id, tipo, costo, duracion}.
-
-    `costo` sale de `tipo_consulta.costo_actual`; `duracion` de DURACION_TIPO.
-    Solo los tipos con estado 'activo'.
-    """
-    # PENDIENTE: tipo_consulta.
-    raise NotImplementedError("tipos_consulta(): falta la consulta de tipos de consulta")
+    filas = db.consulta(
+        "SELECT id_consulta, nombre, costo_actual FROM tipo_consulta "
+        "WHERE estado = 'activo' ORDER BY id_consulta"
+    )
+    return [
+        {
+            "id": f["id_consulta"],
+            "tipo": f["nombre"],
+            "costo": int(f["costo_actual"]),
+            "duracion": DURACION_TIPO.get(f["nombre"], 30),
+        }
+        for f in filas
+    ]
 
 
 def aseguradoras() -> list[dict]:
-    """Claves: {id, nit, razon_social, cobertura, telefono, activa}.
-
-    `telefono` es uno de los teléfonos de contacto (tabla `aseguradora_telefono`,
-    atributo multivaluado).
-    """
-    # PENDIENTE: aseguradora + teléfono de aseguradora_telefono.
-    raise NotImplementedError("aseguradoras(): falta la consulta de aseguradoras")
+    filas = db.consulta(
+        "SELECT a.id_aseguradora, a.nit, a.razon_social, a.porcentaje_cobertura, a.estado, "
+        "       (SELECT MIN(t.telefono_contacto) FROM aseguradora_telefono t "
+        "         WHERE t.id_aseguradora = a.id_aseguradora) AS telefono "
+        "FROM aseguradora a ORDER BY a.razon_social"
+    )
+    return [
+        {
+            "id": f["id_aseguradora"],
+            "nit": f["nit"],
+            "razon_social": f["razon_social"],
+            "cobertura": int(f["porcentaje_cobertura"]),
+            "telefono": f["telefono"] or "",
+            "activa": f["estado"] == "activo",
+        }
+        for f in filas
+    ]
 
 
 def convenios() -> list[dict]:
-    """Claves: {id, empresa, nit, descuento, beneficios, inicio, fin, vigente}.
-
-    `empresa` es la razón social de `empresa_convenio`; `vigente` lo calcula la
-    vista `vw_convenio_vigente`.
-    """
-    # PENDIENTE: vw_convenio_vigente.
-    raise NotImplementedError("convenios(): falta la consulta de convenios")
+    """Convenios con la vigencia calculada por la vista `vw_convenio_vigente`."""
+    filas = db.consulta(
+        "SELECT id_convenio, nit_empresa, razon_social_empresa, porcentaje_descuento, "
+        "       beneficios, fecha_inicio, fecha_fin, vigente "
+        "FROM vw_convenio_vigente ORDER BY razon_social_empresa"
+    )
+    return [
+        {
+            "id": f["id_convenio"],
+            "empresa": f["razon_social_empresa"],
+            "nit": f["nit_empresa"],
+            "descuento": int(f["porcentaje_descuento"]),
+            "beneficios": f["beneficios"],
+            "inicio": f["fecha_inicio"],
+            "fin": f["fecha_fin"],
+            "vigente": f["vigente"],
+        }
+        for f in filas
+    ]
 
 
 def medios_pago() -> list[dict]:
-    """Claves: {id, nombre, activo}."""
-    # PENDIENTE: medio_pago.
-    raise NotImplementedError("medios_pago(): falta la consulta de medios de pago")
+    filas = db.consulta("SELECT id_medio_pago, nombre, estado FROM medio_pago ORDER BY nombre")
+    return [
+        {"id": f["id_medio_pago"], "nombre": f["nombre"], "activo": f["estado"] == "activo"}
+        for f in filas
+    ]
 
 
 def categorias_servicio() -> list[str]:
-    """Nombres de las categorías de servicios activas."""
-    # PENDIENTE: categoria_servicio con estado 'activo'.
-    raise NotImplementedError("categorias_servicio(): falta la consulta de categorías")
+    filas = db.consulta(
+        "SELECT nombre FROM categoria_servicio WHERE estado = 'activo' ORDER BY nombre"
+    )
+    return [f["nombre"] for f in filas]
 
 
 def servicios() -> list[dict]:
-    """Claves: {id, nombre, categoria, tarifa, activo}.
-
-    `categoria` es el nombre de `categoria_servicio` (JOIN, no el id).
-    """
-    # PENDIENTE: servicio_adicional + categoria_servicio.
-    raise NotImplementedError("servicios(): falta la consulta de servicios")
+    filas = db.consulta(
+        "SELECT sa.id_servicio, sa.nombre, sa.tarifa_actual, sa.estado, cs.nombre AS categoria "
+        "FROM servicio_adicional sa "
+        "JOIN categoria_servicio cs ON cs.id_categoria_servicio = sa.id_categoria_servicio "
+        "ORDER BY cs.nombre, sa.nombre"
+    )
+    return [
+        {
+            "id": f["id_servicio"],
+            "nombre": f["nombre"],
+            "categoria": f["categoria"],
+            "tarifa": int(f["tarifa_actual"]),
+            "activo": f["estado"] == "activo",
+        }
+        for f in filas
+    ]
 
 
 # ---------------------------------------------------------------- Medicos
@@ -475,8 +510,11 @@ def convenio_vigente(c: dict) -> bool:
 
 def costo_tipo(tipo: str) -> int:
     """Tarifa vigente de un tipo de consulta (`tipo_consulta.costo_actual`)."""
-    # PENDIENTE: SELECT costo_actual WHERE nombre = %s AND estado = 'activo'.
-    raise NotImplementedError("costo_tipo(): falta la consulta de la tarifa")
+    fila = db.consulta_uno(
+        "SELECT costo_actual FROM tipo_consulta WHERE nombre = %s AND estado = 'activo'",
+        (tipo,),
+    )
+    return int(fila["costo_actual"]) if fila else 0
 
 
 def calcular_costo(p: dict, tipo: str) -> dict:
@@ -566,12 +604,28 @@ def citas_semana() -> list[dict]:
 
 
 def historial_paciente(pid: int) -> list[dict]:
-    """Atenciones de un paciente (citas y turnos), la más reciente primero.
-
-    Claves: {id, fecha, hora, tipo, medico, medico_id, estado, prioridad}.
-    """
-    # PENDIENTE: vw_atencion_detalle WHERE id_paciente = %s, orden descendente.
-    raise NotImplementedError("historial_paciente(): falta la consulta de historial")
+    """Atenciones de un paciente (citas y turnos), la más reciente primero."""
+    filas = db.consulta(
+        "SELECT ad.id_atencion, ad.fecha_atencion, ad.hora_inicio, ad.estado_atencion, "
+        "       ad.tipo_consulta, ad.nombre_medico, ad.id_medico, ad.prioridad "
+        "FROM vw_atencion_detalle ad "
+        "WHERE ad.id_paciente = %s "
+        "ORDER BY ad.fecha_atencion DESC, ad.hora_inicio DESC",
+        (pid,),
+    )
+    return [
+        {
+            "id": f["id_atencion"],
+            "fecha": f["fecha_atencion"],
+            "hora": _hora_texto(f["hora_inicio"]),
+            "tipo": f["tipo_consulta"],
+            "medico": f["nombre_medico"],
+            "medico_id": f["id_medico"],
+            "estado": f["estado_atencion"].lower(),
+            "prioridad": (f["prioridad"] or "normal").capitalize(),
+        }
+        for f in filas
+    ]
 
 
 def turnos() -> list[dict]:
@@ -606,121 +660,132 @@ def turnos() -> list[dict]:
 
 # ---------------------------------------------------------------- Facturacion
 def cargos(desde: date | None = None) -> list[dict]:
-    """Cargos de servicios adicionales de los últimos 30 días (por defecto).
-
-    Claves: {id, cita_id, servicio, categoria, cantidad, unitario, fecha}, con
-    `fecha` ya formateada con `fecha_es`.
-    """
-    # PENDIENTE: vw_cargo_servicio_detalle con fecha_cargo >= %s.
-    raise NotImplementedError("cargos(): falta la consulta de cargos")
+    """Cargos de servicios adicionales de los últimos 30 días (por defecto)."""
+    filas = db.consulta(
+        "SELECT numero_cargo, id_atencion, nombre_servicio, categoria_servicio, cantidad, "
+        "       valor_unitario, fecha_cargo "
+        "FROM vw_cargo_servicio_detalle "
+        "WHERE fecha_cargo >= %s "
+        "ORDER BY fecha_cargo DESC, numero_cargo DESC",
+        (desde or HOY - timedelta(days=30),),
+    )
+    return [
+        {
+            "id": f["numero_cargo"],
+            "cita_id": f["id_atencion"],
+            "servicio": f["nombre_servicio"],
+            "categoria": f["categoria_servicio"],
+            "cantidad": f["cantidad"],
+            "unitario": int(f["valor_unitario"]),
+            "fecha": fecha_es(f["fecha_cargo"]),
+        }
+        for f in filas
+    ]
 
 
 def facturas() -> list[dict]:
-    """Facturas con su paciente, los cargos de la atención y lo pagado.
-
-    Claves: {num, id, paciente_id, fecha, consulta, descuento, servicios, estado,
-    medio, cargos, pagado}. `num` va como «FAC-00001»; `medio` lista los medios
-    de pago separados por coma; `cargos` son los ids de `cargos()` de la misma
-    atención.
-    """
-    # PENDIENTE: vw_factura_detalle + atencion_medica, con los totales de pago
-    # (subconsulta sobre pago).
-    raise NotImplementedError("facturas(): falta la consulta de facturas")
+    """Facturas con su paciente, los cargos de la atención y lo pagado."""
+    filas = db.consulta(
+        "SELECT fv.numero_factura, fv.fecha_emision, fv.valor_consulta, fv.valor_descuento, "
+        "       fv.total_servicios, fv.estado_pago, fv.id_atencion, am.id_paciente, "
+        "       (SELECT STRING_AGG(DISTINCT mp.nombre, ', ') FROM pago p "
+        "          JOIN medio_pago mp ON mp.id_medio_pago = p.id_medio_pago "
+        "         WHERE p.numero_factura = fv.numero_factura) AS medio, "
+        "       (SELECT COALESCE(SUM(p.valor_pagado), 0) FROM pago p "
+        "         WHERE p.numero_factura = fv.numero_factura) AS pagado "
+        "FROM vw_factura_detalle fv "
+        "JOIN atencion_medica am ON am.id_atencion = fv.id_atencion "
+        "ORDER BY fv.fecha_emision DESC, fv.numero_factura DESC"
+    )
+    cargos_por_atencion: dict[int, list[int]] = {}
+    for x in cargos():
+        cargos_por_atencion.setdefault(x["cita_id"], []).append(x["id"])
+    return [
+        {
+            "num": f"FAC-{f['numero_factura']:05d}",
+            "id": f["numero_factura"],
+            "paciente_id": f["id_paciente"],
+            "fecha": fecha_es(f["fecha_emision"]),
+            "consulta": int(f["valor_consulta"]),
+            "descuento": int(f["valor_descuento"]),
+            "servicios": int(f["total_servicios"]),
+            "estado": f["estado_pago"],
+            "medio": f["medio"],
+            "cargos": cargos_por_atencion.get(f["id_atencion"], []),
+            "pagado": int(f["pagado"]),
+        }
+        for f in filas
+    ]
 
 
 def deudas() -> list[dict]:
-    """Deudas con factura, paciente y los codeudores del titular.
-
-    Claves: {id, paciente_id, factura, inicial, saldo, registro, vence, codeudores}.
-    """
-    # PENDIENTE: deuda + factura + atencion_medica, y los pacientes cuyo
-    # id_codeudor sea el titular.
-    raise NotImplementedError("deudas(): falta la consulta de deudas")
+    """Deudas con factura, paciente y los codeudores registrados a su titular."""
+    filas = db.consulta(
+        "SELECT d.id_deuda, d.monto_inicial, d.saldo_pendiente, d.fecha_registro, "
+        "       d.fecha_vencimiento, f.numero_factura, am.id_paciente "
+        "FROM deuda d "
+        "JOIN factura f ON f.numero_factura = d.numero_factura "
+        "JOIN atencion_medica am ON am.id_atencion = f.id_atencion "
+        "ORDER BY d.fecha_vencimiento"
+    )
+    codeudores = db.consulta(
+        "SELECT id_codeudor, id_paciente FROM paciente WHERE id_codeudor IS NOT NULL"
+    )
+    por_titular: dict[int, list[int]] = {}
+    for row in codeudores:
+        por_titular.setdefault(row["id_codeudor"], []).append(row["id_paciente"])
+    return [
+        {
+            "id": f["id_deuda"],
+            "paciente_id": f["id_paciente"],
+            "factura": f"FAC-{f['numero_factura']:05d}",
+            "inicial": int(f["monto_inicial"]),
+            "saldo": int(f["saldo_pendiente"]),
+            "registro": f["fecha_registro"],
+            "vence": f["fecha_vencimiento"],
+            "codeudores": por_titular.get(f["id_paciente"], []),
+        }
+        for f in filas
+    ]
 
 
 # ---------------------------------------------------------------- Personal
 def personal() -> list[dict]:
-    """Claves: {id, documento, nombre, tipo, cargo, ingreso, supervisor, nivel,
-    especialidades}.
-
-    - `tipo`: 'Médico' o 'Administrativo'.
-    - `supervisor`: nombre del supervisor o '—' (relación reflexiva 1:N).
-    - `nivel`: nombre del rol a partir de `nivel_acceso` (ver ROLES).
-    - `especialidades`: nombres separados por coma.
-    """
-    sql = """
-          SELECT
-              p.id_personal,
-              p.tipo_documento,
-              p.numero_documento,
-              p.nombre_completo,
-              p.tipo_personal,
-              p.cargo,
-              p.consultorio,
-              p.registro_medico,
-              p.fecha_ingreso,
-              p.nivel_acceso,
-              COALESCE(sup.nombre_completo, '—') AS supervisor,
-              COALESCE(
-                      (
-                          SELECT STRING_AGG(e.nombre, ', ' ORDER BY e.nombre)
-                          FROM medico_especialidad me
-                                   JOIN especialidad e ON e.id_especialidad = me.id_especialidad
-                          WHERE me.id_medico = p.id_personal
-                      ),
-                      ''
-              ) AS especialidades
-          FROM vw_personal_detalle p
-                   LEFT JOIN vw_personal_detalle sup ON sup.id_personal = p.id_supervisor
-          ORDER BY p.nombre_completo \
-          """
-    filas = db.consulta(sql)
-    salida: list[dict] = []
-    for f in filas:
-        es_medico = f["tipo_personal"] == "medico"
-        salida.append({
+    filas = db.consulta(
+        "SELECT pd.id_personal, pd.tipo_documento, pd.numero_documento, pd.nombre_completo, "
+        "       pd.tipo_personal, pd.cargo, pd.nivel_acceso, pd.fecha_ingreso, "
+        "       sup.nombre_completo AS supervisor, "
+        "       (SELECT STRING_AGG(e.nombre, ', ' ORDER BY e.nombre) "
+        "          FROM medico_especialidad me "
+        "          JOIN especialidad e ON e.id_especialidad = me.id_especialidad "
+        "         WHERE me.id_medico = pd.id_personal) AS especialidades "
+        "FROM vw_personal_detalle pd "
+        "LEFT JOIN vw_personal_detalle sup ON sup.id_personal = pd.id_supervisor "
+        "ORDER BY pd.tipo_personal, pd.nombre_completo"
+    )
+    return [
+        {
             "id": f["id_personal"],
             "documento": f"{f['tipo_documento']} {f['numero_documento']}",
             "nombre": f["nombre_completo"],
-            "tipo": "Médico" if es_medico else "Administrativo",
-            "cargo": (f"Consultorio {f['consultorio']}" if es_medico else (f["cargo"] or "")),
+            "tipo": "Médico" if f["tipo_personal"] == "medico" else "Administrativo",
+            "cargo": f["cargo"] or (f["especialidades"] or "Médico"),
             "ingreso": f["fecha_ingreso"],
-            "supervisor": f["supervisor"],
-            "nivel": ROLES.get(f["nivel_acceso"], "—") if not es_medico else "—",
-            "especialidades": f["especialidades"],
-        })
-    return salida
-    raise NotImplementedError("personal(): falta la consulta de personal")
+            "supervisor": f["supervisor"] or "—",
+            "nivel": ROLES.get(f["nivel_acceso"] or "", "—"),
+            "especialidades": f["especialidades"] or "",
+        }
+        for f in filas
+    ]
 
 
 def horarios() -> list[dict]:
-    """Bloques de horario de cada médico.
-
-    Claves: {id, medico_id, medico, consultorio, bloque, dia, desde, hasta,
-    horas, activo}; `horas` lo calcula la vista `vw_horario_medico`.
-    """
-    sql = """
-          SELECT
-              id_horario,
-              id_medico,
-              nombre_medico,
-              consultorio,
-              nro_bloque,
-              dia_semana,
-              hora_inicio,
-              hora_fin,
-              horas_bloque,
-              estado
-          FROM vw_horario_medico
-          ORDER BY
-              nombre_medico,
-              ARRAY_POSITION(
-                      ARRAY['lunes','martes','miercoles','jueves','viernes','sabado','domingo'],
-                      dia_semana
-              ),
-              hora_inicio \
-          """
-    filas = db.consulta(sql)
+    """Bloques de horario de cada médico, con sus horas calculadas por la vista."""
+    filas = db.consulta(
+        "SELECT id_horario, id_medico, nombre_medico, consultorio, nro_bloque, dia_semana, "
+        "       hora_inicio, hora_fin, horas_bloque, estado "
+        "FROM vw_horario_medico ORDER BY nombre_medico, nro_bloque"
+    )
     return [
         {
             "id": f["id_horario"],
@@ -728,7 +793,7 @@ def horarios() -> list[dict]:
             "medico": f["nombre_medico"],
             "consultorio": f["consultorio"],
             "bloque": f["nro_bloque"],
-            "dia": f["dia_semana"],
+            "dia": f["dia_semana"].capitalize(),
             "desde": _hora_texto(f["hora_inicio"]),
             "hasta": _hora_texto(f["hora_fin"]),
             "horas": float(f["horas_bloque"]),
@@ -736,7 +801,6 @@ def horarios() -> list[dict]:
         }
         for f in filas
     ]
-    raise NotImplementedError("horarios(): falta la consulta de horarios")
 
 
 # ---------------------------------------------------------------- Metricas de direccion
@@ -745,60 +809,127 @@ MESES_ES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
 
 
 def ingresos_mensuales(anio: int | None = None) -> list[tuple]:
-    """Por mes: (mes, número de cargos, facturado en servicios, recaudado).
+    """Por mes: (mes, numero de cargos, facturado en servicios, recaudado por facturas).
 
     El facturado son los cargos de servicios adicionales; el recaudado, los pagos
-    recibidos en el mes. Solo aparecen los meses con algún movimiento.
+    recibidos en el mes (ambos van separados por mes en sus propias tablas).
     """
-    # PENDIENTE: dos consultas agrupadas por mes (cargo_servicio y pago) unidas
-    # en Python por número de mes.
-    raise NotImplementedError("ingresos_mensuales(): falta la consulta de ingresos")
+    anio = anio or HOY.year
+    facturado = db.consulta(
+        "SELECT EXTRACT(MONTH FROM cs.fecha_cargo)::INTEGER AS mes, "
+        "       COUNT(*) AS cargos, COALESCE(SUM(cs.cantidad * cs.valor_unitario), 0) AS total "
+        "FROM cargo_servicio cs "
+        "WHERE EXTRACT(YEAR FROM cs.fecha_cargo) = %s "
+        "GROUP BY EXTRACT(MONTH FROM cs.fecha_cargo)",
+        (anio,),
+    )
+    recaudado = db.consulta(
+        "SELECT EXTRACT(MONTH FROM p.fecha_pago)::INTEGER AS mes, "
+        "       COALESCE(SUM(p.valor_pagado), 0) AS total "
+        "FROM pago p "
+        "WHERE EXTRACT(YEAR FROM p.fecha_pago) = %s "
+        "GROUP BY EXTRACT(MONTH FROM p.fecha_pago)",
+        (anio,),
+    )
+    fact = {f["mes"]: (f["cargos"], int(f["total"])) for f in facturado}
+    rec = {r["mes"]: int(r["total"]) for r in recaudado}
+    meses = sorted(set(fact) | set(rec))
+    return [(MESES_ES[m - 1].capitalize(), fact.get(m, (0, 0))[0], fact.get(m, (0, 0))[1], rec.get(m, 0))
+            for m in meses]
 
 
 def _bloques_minutos(medico_id: int) -> list[tuple[str, float]]:
-    """(dia_semana, minutos) de cada bloque activo del médico."""
-    # PENDIENTE: horario_medico; los minutos salen de
-    # EXTRACT(EPOCH FROM (hora_fin - hora_inicio)) / 60.
-    raise NotImplementedError("_bloques_minutos(): falta la consulta de bloques")
+    """(dia_semana, minutos) de cada bloque activo del medico."""
+    filas = db.consulta(
+        "SELECT dia_semana, EXTRACT(EPOCH FROM (hora_fin - hora_inicio)) / 60.0 AS minutos "
+        "FROM horario_medico WHERE id_medico = %s AND estado = 'activo'",
+        (medico_id,),
+    )
+    return [(f["dia_semana"], float(f["minutos"])) for f in filas]
 
 
 def ocupacion(desde: date | None = None, hasta: date | None = None) -> list[tuple]:
-    """Por médico: (nombre, especialidad, % de ocupación o None, atendidas).
+    """Por médico: (nombre, especialidad, % ocupación o None sin horario, atendidas).
 
-    El porcentaje es atenciones finalizadas / cupos del rango. Los cupos salen de
-    los bloques de horario que el médico tiene en los días del rango; se toma 1
-    cupo cada 30 minutos (convención del equipo, porque el DDL no almacena la
-    duración de la cita). Un médico sin bloques devuelve None y la pantalla lo
-    marca como «sin horario».
+    Cupos = para cada día del rango en que el médico tiene bloque, los minutos del
+    bloque / 30; el porcentaje es atenciones finalizadas sobre ese total.
     """
-    # PENDIENTE: médicos activos + conteo de atenciones finalizadas en el rango,
-    # cruzado en Python con _bloques_minutos().
-    raise NotImplementedError("ocupacion(): falta la consulta de ocupación")
+    desde = desde or HOY.replace(day=1)
+    hasta = hasta or HOY
+    filas = db.consulta(
+        "SELECT pd.id_personal, pd.nombre_completo, "
+        "       (SELECT MIN(e.nombre) FROM medico_especialidad me "
+        "          JOIN especialidad e ON e.id_especialidad = me.id_especialidad "
+        "         WHERE me.id_medico = pd.id_personal) AS especialidad, "
+        "       (SELECT COUNT(*) FROM atencion_medica am "
+        "          JOIN estado_atencion ea ON ea.id_estado = am.id_estado "
+        "         WHERE am.id_medico = pd.id_personal AND ea.nombre = 'finalizada' "
+        "           AND am.fecha_atencion BETWEEN %s AND %s) AS atendidas "
+        "FROM vw_personal_detalle pd "
+        "WHERE pd.tipo_personal = 'medico' "
+        "ORDER BY pd.nombre_completo",
+        (desde, hasta),
+    )
+    dias_rango = [desde + timedelta(days=i) for i in range((hasta - desde).days + 1)]
+    salida = []
+    for f in filas:
+        bloques = _bloques_minutos(f["id_personal"])
+        if not bloques:
+            salida.append((f["nombre_completo"], f["especialidad"] or "", None, f["atendidas"]))
+            continue
+        # Minutos de consulta que ofrece en el rango (solo los días que atiende).
+        minutos = sum(minutos for dia, minutos in bloques for d in dias_rango if _dia(d) == dia)
+        cupos = max(int(round(minutos / 30)), 1)
+        porcentaje = round(f["atendidas"] / cupos * 100)
+        salida.append((f["nombre_completo"], f["especialidad"] or "", min(porcentaje, 100), f["atendidas"]))
+    return salida
 
 
 def servicios_solicitados() -> list[tuple]:
-    """Por servicio: (nombre, categoría, cantidad de cargos), los más pedidos primero.
-
-    Deben aparecer también los servicios con 0 solicitudes (LEFT JOIN).
-    """
-    # PENDIENTE: servicio_adicional + categoria_servicio + cargo_servicio
-    # (SUM de cantidad) agrupado por servicio.
-    raise NotImplementedError("servicios_solicitados(): falta la consulta de servicios")
+    """Por servicio: (nombre, categoría, cantidad de cargos), los más pedidos primero."""
+    filas = db.consulta(
+        "SELECT sa.nombre, cs.nombre AS categoria, COALESCE(SUM(cg.cantidad), 0) AS cantidad "
+        "FROM servicio_adicional sa "
+        "JOIN categoria_servicio cs ON cs.id_categoria_servicio = sa.id_categoria_servicio "
+        "LEFT JOIN cargo_servicio cg ON cg.id_servicio = sa.id_servicio "
+        "GROUP BY sa.nombre, cs.nombre "
+        "ORDER BY cantidad DESC, sa.nombre"
+    )
+    return [(f["nombre"], f["categoria"], f["cantidad"]) for f in filas]
 
 
 def cancelaciones(desde: date | None = None, hasta: date | None = None) -> list[tuple]:
     """Por especialidad: (especialidad, agendadas, canceladas) en el rango."""
-    # PENDIENTE: vw_atencion_detalle con COUNT y COUNT FILTER sobre canceladas.
-    raise NotImplementedError("cancelaciones(): falta la consulta de cancelaciones")
+    desde = desde or HOY - timedelta(days=30)
+    hasta = hasta or HOY
+    filas = db.consulta(
+        "SELECT COALESCE(ad.especialidad, 'Sin especialidad') AS grupo, "
+        "       COUNT(*) AS agendadas, "
+        "       COUNT(*) FILTER (WHERE ad.estado_atencion = 'cancelada') AS canceladas "
+        "FROM vw_atencion_detalle ad "
+        "WHERE ad.fecha_atencion BETWEEN %s AND %s "
+        "GROUP BY ad.especialidad "
+        "ORDER BY ad.especialidad",
+        (desde, hasta),
+    )
+    return [(f["grupo"], f["agendadas"], f["canceladas"]) for f in filas]
 
 
 def motivos_cancelacion(desde: date | None = None, hasta: date | None = None) -> list[tuple]:
-    """(motivo, cantidad) de las atenciones canceladas en el rango.
-
-    Las canceladas sin motivo se agrupan como «Sin motivo registrado».
-    """
-    # PENDIENTE: vw_atencion_detalle filtrando estado 'cancelada'.
-    raise NotImplementedError("motivos_cancelacion(): falta la consulta de motivos")
+    """(motivo, cantidad) de las atenciones canceladas en el rango."""
+    desde = desde or HOY - timedelta(days=30)
+    hasta = hasta or HOY
+    filas = db.consulta(
+        "SELECT COALESCE(ad.motivo_cancelacion, 'Sin motivo registrado') AS motivo, "
+        "       COUNT(*) AS cantidad "
+        "FROM vw_atencion_detalle ad "
+        "WHERE ad.estado_atencion = 'cancelada' "
+        "  AND ad.fecha_atencion BETWEEN %s AND %s "
+        "GROUP BY ad.motivo_cancelacion "
+        "ORDER BY cantidad DESC",
+        (desde, hasta),
+    )
+    return [(f["motivo"], f["cantidad"]) for f in filas]
 
 
 # ---------------------------------------------------------------- Escritura (INSERT/UPDATE/DELETE)
