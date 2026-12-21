@@ -34,6 +34,7 @@ HOY = date.today()
 AHORA = datetime.now()
 
 DIAS_ES = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]
+DIAS_ES_VISIBLE = {"miercoles": "miércoles", "sabado": "sábado"}
 CIUDADES = ["Tuluá", "Buga", "Cali", "Palmira", "Cartago", "Yumbo", "Sevilla", "Cerrito"]
 ROLES = {
     "recepcionista": "Recepcionista",
@@ -57,6 +58,11 @@ def _hora_texto(valor) -> str:
 def _dia(fecha: date) -> str:
     """Nombre del dia en la forma que admite `horario_medico.dia_semana`."""
     return DIAS_ES[fecha.weekday()]
+
+
+def _dia_visible(dia: str) -> str:
+    """Capitaliza el día con tildes para mostrarlo en la interfaz."""
+    return DIAS_ES_VISIBLE.get(dia, dia).capitalize()
 
 
 def dinero(valor: float) -> str:
@@ -199,9 +205,11 @@ def tipos_consulta() -> list[dict]:
 
 def aseguradoras() -> list[dict]:
     filas = db.consulta(
-        "SELECT a.id_aseguradora, a.nit, a.razon_social, a.porcentaje_cobertura, a.estado, "
-        "       (SELECT MIN(t.telefono_contacto) FROM aseguradora_telefono t "
-        "         WHERE t.id_aseguradora = a.id_aseguradora) AS telefono "
+        "SELECT a.id_aseguradora, a.nit, a.razon_social, a.porcentaje_cobertura, "
+        "       a.valor_copago, a.estado, "
+        "       (SELECT ARRAY_AGG(t.telefono_contacto ORDER BY t.telefono_contacto) "
+        "          FROM aseguradora_telefono t "
+        "         WHERE t.id_aseguradora = a.id_aseguradora) AS telefonos "
         "FROM aseguradora a ORDER BY a.razon_social"
     )
     return [
@@ -210,7 +218,9 @@ def aseguradoras() -> list[dict]:
             "nit": f["nit"],
             "razon_social": f["razon_social"],
             "cobertura": int(f["porcentaje_cobertura"]),
-            "telefono": f["telefono"] or "",
+            "copago": int(f["valor_copago"]),
+            "telefonos": list(f["telefonos"] or []),
+            "telefono": f["telefonos"][0] if f["telefonos"] else "",
             "activa": f["estado"] == "activo",
         }
         for f in filas
@@ -221,7 +231,7 @@ def convenios() -> list[dict]:
     """Convenios con la vigencia calculada por la vista `vw_convenio_vigente`."""
     filas = db.consulta(
         "SELECT id_convenio, nit_empresa, razon_social_empresa, porcentaje_descuento, "
-        "       beneficios, fecha_inicio, fecha_fin, vigente "
+        "       beneficios, fecha_inicio, fecha_fin, estado, vigente "
         "FROM vw_convenio_vigente ORDER BY razon_social_empresa"
     )
     return [
@@ -233,6 +243,7 @@ def convenios() -> list[dict]:
             "beneficios": f["beneficios"],
             "inicio": f["fecha_inicio"],
             "fin": f["fecha_fin"],
+            "estado": f["estado"],
             "vigente": f["vigente"],
         }
         for f in filas
@@ -256,7 +267,8 @@ def categorias_servicio() -> list[str]:
 
 def servicios() -> list[dict]:
     filas = db.consulta(
-        "SELECT sa.id_servicio, sa.nombre, sa.tarifa_actual, sa.estado, cs.nombre AS categoria "
+        "SELECT sa.id_servicio, sa.nombre, sa.descripcion, sa.tarifa_actual, sa.estado, "
+        "       cs.nombre AS categoria "
         "FROM servicio_adicional sa "
         "JOIN categoria_servicio cs ON cs.id_categoria_servicio = sa.id_categoria_servicio "
         "ORDER BY cs.nombre, sa.nombre"
@@ -265,6 +277,7 @@ def servicios() -> list[dict]:
         {
             "id": f["id_servicio"],
             "nombre": f["nombre"],
+            "descripcion": f["descripcion"] or "",
             "categoria": f["categoria"],
             "tarifa": int(f["tarifa_actual"]),
             "activo": f["estado"] == "activo",
@@ -289,7 +302,7 @@ def _bloques_de(medico_id: int) -> list[tuple]:
           """
     filas = db.consulta(sql, (medico_id,))
     return [
-        (f["dia_semana"].capitalize(), _hora_texto(f["hora_inicio"]), _hora_texto(f["hora_fin"]))
+        (_dia_visible(f["dia_semana"]), _hora_texto(f["hora_inicio"]), _hora_texto(f["hora_fin"]))
         for f in filas
     ]
 
@@ -367,7 +380,7 @@ def disponibles(especialidad: str, fecha: date) -> list[dict]:
             "id": f["id_personal"],
             "nombre": f["nombre_completo"],
             "consultorio": f["consultorio"] or "",
-            "bloques": [(dia.capitalize(), _hora_texto(f["desde"]), _hora_texto(f["hasta"]))],
+            "bloques": [(_dia_visible(dia), _hora_texto(f["desde"]), _hora_texto(f["hasta"]))],
         }
         for f in filas
     ]
@@ -390,20 +403,29 @@ def _pacientes_detalle(where_sql: str = "", params: tuple = ()) -> list[dict]:
             p.nacimiento,
             p.sexo,
             p.correo,
+            p.id_codeudor,
             p.categoria,
+            pa.via,
+            pa.barrio,
             pa.municipio,
             a.numero_afiliacion,
             a.tipo_afiliacion,
             a.regimen,
+            a.fecha_afiliacion,
             aseg.razon_social AS aseguradora,
             aseg.valor_copago,
             pc.codigo_empleado,
+            pc.cargo_empresa,
+            pc.fecha_vinculacion,
             ec.razon_social_empresa AS convenio,
+            pt.requiere_anticipo,
+            pt.observaciones_pago,
             COALESCE(tels.telefonos, ARRAY[]::text[]) AS telefonos,
             COALESCE(cods.codeudores, ARRAY[]::int[]) AS codeudores
         FROM vw_paciente_detalle p
         JOIN paciente pa ON pa.id_paciente = p.id_paciente
         LEFT JOIN afiliado a ON a.id_paciente = p.id_paciente
+        LEFT JOIN particular pt ON pt.id_paciente = p.id_paciente
         LEFT JOIN aseguradora aseg ON aseg.id_aseguradora = a.id_aseguradora
         LEFT JOIN paciente_convenio pc ON pc.id_paciente = p.id_paciente
         LEFT JOIN convenio cv ON cv.id_convenio = pc.id_convenio
@@ -434,13 +456,21 @@ def _pacientes_detalle(where_sql: str = "", params: tuple = ()) -> list[dict]:
             "nacimiento": f["nacimiento"],
             "genero": genero_map.get(f["sexo"], f["sexo"]),
             "categoria": categoria_map.get((f["categoria"] or "").lower(), f["categoria"] or "Particular"),
+            "id_codeudor": f["id_codeudor"],
+            "via": f["via"] or "",
+            "barrio": f["barrio"] or "",
             "aseguradora": f["aseguradora"],
             "afiliacion": f["numero_afiliacion"],
             "regimen": f["regimen"],
             "tipo_afiliacion": f["tipo_afiliacion"],
+            "fecha_afiliacion": f["fecha_afiliacion"],
             "copago": int(f["valor_copago"]) if f["valor_copago"] is not None else 0,
             "convenio": f["convenio"],
             "codigo_empleado": f["codigo_empleado"],
+            "cargo_empresa": f["cargo_empresa"],
+            "fecha_vinculacion": f["fecha_vinculacion"],
+            "requiere_anticipo": f["requiere_anticipo"] or False,
+            "observaciones_pago": f["observaciones_pago"] or "",
             "telefonos": list(f["telefonos"] or []),
             "email": f["correo"],
             "ciudad": f["municipio"],
@@ -453,7 +483,7 @@ def pacientes(filtro: str = "") -> list[dict]:
     """Pacientes cuyo documento o nombre coincide con el filtro (vacío: todos).
 
     Claves: {id, nombre, documento, categoria, nacimiento}. La búsqueda por
-    documento debe ignorar puntos y espacios (��1.114.567.890�� = ��1114567890��).
+    documento debe ignorar puntos y espacios (1.114.567.890 = 1114567890).
     """
     if not filtro.strip():
         filas = _pacientes_detalle()
@@ -767,8 +797,11 @@ def deudas() -> list[dict]:
 def personal() -> list[dict]:
     filas = db.consulta(
         "SELECT pd.id_personal, pd.tipo_documento, pd.numero_documento, pd.nombre_completo, "
+        "       pd.correo, pd.id_supervisor, pd.consultorio, pd.registro_medico, pd.estado_laboral, "
         "       pd.tipo_personal, pd.cargo, pd.nivel_acceso, pd.fecha_ingreso, "
         "       sup.nombre_completo AS supervisor, "
+        "       ARRAY(SELECT pt.telefono FROM personal_telefono pt "
+        "             WHERE pt.id_personal = pd.id_personal ORDER BY pt.telefono) AS telefonos, "
         "       (SELECT STRING_AGG(e.nombre, ', ' ORDER BY e.nombre) "
         "          FROM medico_especialidad me "
         "          JOIN especialidad e ON e.id_especialidad = me.id_especialidad "
@@ -780,11 +813,19 @@ def personal() -> list[dict]:
     return [
         {
             "id": f["id_personal"],
+            "tipo_doc": f["tipo_documento"],
+            "numero_documento": f["numero_documento"],
             "documento": f"{f['tipo_documento']} {f['numero_documento']}",
             "nombre": f["nombre_completo"],
             "tipo": "Médico" if f["tipo_personal"] == "medico" else "Administrativo",
             "cargo": f["cargo"] or (f["especialidades"] or "Médico"),
             "ingreso": f["fecha_ingreso"],
+            "correo": f["correo"] or "",
+            "supervisor_id": f["id_supervisor"],
+            "estado_laboral": f["estado_laboral"],
+            "consultorio": f["consultorio"] or "",
+            "registro_medico": f["registro_medico"] or "",
+            "telefonos": list(f["telefonos"] or []),
             "supervisor": f["supervisor"] or "—",
             "nivel": ROLES.get(f["nivel_acceso"] or "", "—"),
             "especialidades": f["especialidades"] or "",
@@ -807,7 +848,8 @@ def horarios() -> list[dict]:
             "medico": f["nombre_medico"],
             "consultorio": f["consultorio"],
             "bloque": f["nro_bloque"],
-            "dia": f["dia_semana"].capitalize(),
+            "dia": _dia_visible(f["dia_semana"]),
+            "dia_db": f["dia_semana"],
             "desde": _hora_texto(f["hora_inicio"]),
             "hasta": _hora_texto(f["hora_fin"]),
             "horas": float(f["horas_bloque"]),
@@ -1191,6 +1233,82 @@ def registrar_paciente(
         raise
 
     return id_paciente
+
+
+def actualizar_paciente(id_paciente: int, generales: dict, categoria: dict,
+                        telefonos: list[str]) -> None:
+    """Actualiza los datos del paciente, su subtipo y sus teléfonos."""
+    p1, p2, a1, a2 = _nombre_partes(generales["nombre"])
+    if not p1 or not a1:
+        raise ValueError("Ingrese al menos un nombre y un apellido.")
+    tels = list(dict.fromkeys(t.strip() for t in telefonos if t.strip()))
+    if any(len(t) < 7 for t in tels):
+        raise ValueError("Cada teléfono debe tener al menos 7 caracteres.")
+    sexo = {"Femenino": "F", "Masculino": "M", "Otro": "O"}.get(generales["genero"], generales["genero"])
+    paciente_actual = paciente(id_paciente)
+    if not paciente_actual:
+        raise ValueError("No se encontró el paciente.")
+
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                "UPDATE paciente SET tipo_documento = %s, numero_documento = %s, "
+                "primer_nombre = %s, segundo_nombre = %s, primer_apellido = %s, "
+                "segundo_apellido = %s, nacimiento = %s, sexo = %s, correo = %s, "
+                "via = %s, barrio = %s, municipio = %s, id_codeudor = %s "
+                "WHERE id_paciente = %s",
+                (generales["tipo_documento"], generales["numero_documento"].strip(),
+                 p1, p2, a1, a2, generales["nacimiento"], sexo,
+                 generales.get("correo") or None, generales.get("via") or None,
+                 generales.get("barrio") or None, generales.get("municipio") or None,
+                 generales.get("id_codeudor"), id_paciente),
+            )
+            if cur.rowcount != 1:
+                raise ValueError("No se pudo actualizar el paciente.")
+            if paciente_actual["categoria"] == "Afiliado":
+                cur.execute(
+                    "UPDATE afiliado SET numero_afiliacion = %s, tipo_afiliacion = %s, "
+                    "regimen = %s, fecha_afiliacion = %s, id_aseguradora = %s "
+                    "WHERE id_paciente = %s",
+                    (categoria["numero_afiliacion"], categoria["tipo_afiliacion"],
+                     categoria["regimen"], categoria["fecha_afiliacion"],
+                     categoria["id_aseguradora"], id_paciente),
+                )
+            elif paciente_actual["categoria"] == "Particular":
+                cur.execute(
+                    "UPDATE particular SET requiere_anticipo = %s, observaciones_pago = %s "
+                    "WHERE id_paciente = %s",
+                    (categoria["requiere_anticipo"], categoria.get("observaciones_pago"), id_paciente),
+                )
+            else:
+                cur.execute(
+                    "UPDATE paciente_convenio SET codigo_empleado = %s, cargo_empresa = %s, "
+                    "fecha_vinculacion = %s, id_convenio = %s WHERE id_paciente = %s",
+                    (categoria["codigo_empleado"], categoria.get("cargo_empresa"),
+                     categoria["fecha_vinculacion"], categoria["id_convenio"], id_paciente),
+                )
+            cur.execute("DELETE FROM paciente_telefono WHERE id_paciente = %s", (id_paciente,))
+            for telefono in tels:
+                cur.execute(
+                    "INSERT INTO paciente_telefono (id_paciente, telefono) VALUES (%s, %s)",
+                    (id_paciente, telefono),
+                )
+
+
+def eliminar_paciente(id_paciente: int) -> None:
+    """Elimina un paciente solo si no tiene atenciones ni es codeudor de otro."""
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            for tabla in ("afiliado", "particular", "paciente_convenio"):
+                cur.execute(f"DELETE FROM {tabla} WHERE id_paciente = %s", (id_paciente,))
+            cur.execute(
+                "DELETE FROM paciente p WHERE p.id_paciente = %s "
+                "AND NOT EXISTS (SELECT 1 FROM atencion_medica am WHERE am.id_paciente = p.id_paciente) "
+                "AND NOT EXISTS (SELECT 1 FROM paciente p2 WHERE p2.id_codeudor = p.id_paciente)",
+                (id_paciente,),
+            )
+            if cur.rowcount != 1:
+                raise ValueError("No se puede eliminar: el paciente tiene atenciones o codeudores asociados.")
 
 
 # ---------------------------------------------------------------- Citas (escritura)
@@ -1765,6 +1883,32 @@ def crear_convenio(
             return cur.fetchone()["id_convenio"]
 
 
+def actualizar_convenio(id_convenio: int, nit_empresa: str, razon_social_empresa: str,
+                        porcentaje_descuento: float, beneficios: str,
+                        fecha_inicio, fecha_fin, id_administrativo: int) -> int:
+    """Actualiza los datos de empresa y las condiciones del convenio."""
+    if fecha_fin < fecha_inicio:
+        raise ValueError("La fecha de fin no puede ser anterior a la de inicio.")
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                "UPDATE empresa_convenio SET razon_social_empresa = %s WHERE nit_empresa = %s",
+                (razon_social_empresa, nit_empresa),
+            )
+            cur.execute(
+                "UPDATE convenio SET porcentaje_descuento = %s, beneficios = %s, "
+                "fecha_inicio = %s, fecha_fin = %s, id_administrativo = %s "
+                "WHERE id_convenio = %s",
+                (porcentaje_descuento, beneficios, fecha_inicio, fecha_fin,
+                 id_administrativo, id_convenio),
+            )
+            return cur.rowcount
+
+
+def desactivar_convenio(id_convenio: int) -> int:
+    return db.ejecutar("UPDATE convenio SET estado = 'inactivo' WHERE id_convenio = %s", (id_convenio,))
+
+
 # ---------------------------------------------------------------- Catalogos (escritura)
 def crear_especialidad(nombre: str, descripcion: str) -> int:
     """Crea una especialidad. Devuelve id_especialidad."""
@@ -1772,6 +1916,19 @@ def crear_especialidad(nombre: str, descripcion: str) -> int:
         "INSERT INTO especialidad (nombre, descripcion) VALUES (%s, %s) RETURNING id_especialidad",
         (nombre, descripcion),
     )
+
+
+def actualizar_especialidad(id_especialidad: int, nombre: str, descripcion: str, estado: str) -> int:
+    if estado not in ("activo", "inactivo"):
+        raise ValueError("Estado de especialidad inválido.")
+    return db.ejecutar(
+        "UPDATE especialidad SET nombre = %s, descripcion = %s, estado = %s WHERE id_especialidad = %s",
+        (nombre.strip(), descripcion.strip() or None, estado, id_especialidad),
+    )
+
+
+def desactivar_especialidad(id_especialidad: int) -> int:
+    return db.ejecutar("UPDATE especialidad SET estado = 'inactivo' WHERE id_especialidad = %s", (id_especialidad,))
 
 
 def _insert_returning(sql: str, params: tuple) -> int:
@@ -1806,6 +1963,31 @@ def crear_aseguradora(
             return id_aseg
 
 
+def actualizar_aseguradora(id_aseguradora: int, nit: str, razon_social: str,
+                           cobertura: float, copago: float, estado: str,
+                           telefonos: list[str]) -> int:
+    if estado not in ("activo", "inactivo"):
+        raise ValueError("Estado de aseguradora inválido.")
+    tels = list(dict.fromkeys(t.strip() for t in telefonos if t.strip()))
+    if any(len(t) < 7 for t in tels):
+        raise ValueError("Cada teléfono debe tener al menos 7 caracteres.")
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                "UPDATE aseguradora SET nit = %s, razon_social = %s, porcentaje_cobertura = %s, "
+                "valor_copago = %s, estado = %s WHERE id_aseguradora = %s",
+                (nit.strip(), razon_social.strip(), cobertura, copago, estado, id_aseguradora),
+            )
+            actualizado = cur.rowcount
+            cur.execute("DELETE FROM aseguradora_telefono WHERE id_aseguradora = %s", (id_aseguradora,))
+            for telefono in tels:
+                cur.execute(
+                    "INSERT INTO aseguradora_telefono (id_aseguradora, telefono_contacto) VALUES (%s, %s)",
+                    (id_aseguradora, telefono),
+                )
+            return actualizado
+
+
 def crear_medio_pago(nombre: str, descripcion: str | None = None) -> int:
     """Crea un medio de pago. Devuelve id_medio_pago."""
     return _insert_returning(
@@ -1827,6 +2009,22 @@ def crear_servicio(nombre: str, descripcion: str, tarifa: float,
         """,
         (nombre, descripcion, tarifa, id_categoria),
     )
+
+
+def actualizar_servicio(id_servicio: int, nombre: str, descripcion: str,
+                        tarifa: float, categoria_nombre: str) -> int:
+    if tarifa <= 0:
+        raise ValueError("La tarifa debe ser mayor que cero.")
+    id_categoria_servicio = _id_categoria_servicio(categoria_nombre)
+    return db.ejecutar(
+        "UPDATE servicio_adicional SET nombre = %s, descripcion = %s, tarifa_actual = %s, "
+        "id_categoria_servicio = %s WHERE id_servicio = %s",
+        (nombre.strip(), descripcion.strip() or None, tarifa, id_categoria_servicio, id_servicio),
+    )
+
+
+def desactivar_servicio(id_servicio: int) -> int:
+    return db.ejecutar("UPDATE servicio_adicional SET estado = 'inactivo' WHERE id_servicio = %s", (id_servicio,))
 
 
 # ---------------------------------------------------------------- Personal (escritura)
@@ -1929,6 +2127,63 @@ password: str | None = None,
         raise
 
     return id_personal
+
+
+def actualizar_personal(id_personal: int, generales: dict, subtipo: dict,
+                        telefonos: list[str], especialidades: list[int] | None = None) -> int:
+    """Actualiza datos del personal, su subtipo y teléfonos/especialidades."""
+    p1, p2, a1, a2 = _nombre_partes(generales["nombre"])
+    if not p1 or not a1:
+        raise ValueError("Ingrese al menos un nombre y un apellido.")
+    tels = list(dict.fromkeys(t.strip() for t in telefonos if t.strip()))
+    if any(len(t) < 7 for t in tels):
+        raise ValueError("Cada teléfono debe tener al menos 7 caracteres.")
+    actual = next((p for p in personal() if p["id"] == id_personal), None)
+    if not actual:
+        raise ValueError("No se encontró el empleado.")
+    id_supervisor = generales.get("id_supervisor")
+    with db.conexion() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                "UPDATE personal SET tipo_documento = %s, numero_documento = %s, "
+                "primer_nombre = %s, segundo_nombre = %s, primer_apellido = %s, "
+                "segundo_apellido = %s, correo = %s, fecha_ingreso = %s, id_supervisor = %s "
+                "WHERE id_personal = %s",
+                (generales["tipo_documento"], generales["numero_documento"], p1, p2, a1, a2,
+                 generales.get("correo") or None, generales["fecha_ingreso"], id_supervisor, id_personal),
+            )
+            if actual["tipo"] == "Médico":
+                cur.execute(
+                    "UPDATE medico SET registro_medico = %s, consultorio = %s WHERE id_personal = %s",
+                    (subtipo["registro_medico"], subtipo["consultorio"], id_personal),
+                )
+                cur.execute("DELETE FROM medico_especialidad WHERE id_medico = %s", (id_personal,))
+                for id_especialidad in list(dict.fromkeys(especialidades or [])):
+                    cur.execute(
+                        "INSERT INTO medico_especialidad (id_medico, id_especialidad) VALUES (%s, %s)",
+                        (id_personal, id_especialidad),
+                    )
+            else:
+                cur.execute(
+                    "UPDATE administrativo SET cargo = %s, nivel_acceso = %s WHERE id_personal = %s",
+                    (subtipo["cargo"], subtipo["nivel_acceso"], id_personal),
+                )
+            cur.execute("DELETE FROM personal_telefono WHERE id_personal = %s", (id_personal,))
+            for telefono in tels:
+                cur.execute(
+                    "INSERT INTO personal_telefono (id_personal, telefono) VALUES (%s, %s)",
+                    (id_personal, telefono),
+                )
+            return cur.rowcount
+
+
+def cambiar_estado_personal(id_personal: int, estado: str) -> int:
+    if estado not in ("activo", "inactivo", "retirado"):
+        raise ValueError("Estado laboral inválido.")
+    return db.ejecutar(
+        "UPDATE personal SET estado_laboral = %s WHERE id_personal = %s",
+        (estado, id_personal),
+    )
 
 
 # ---------------------------------------------------------------- Horarios (escritura)

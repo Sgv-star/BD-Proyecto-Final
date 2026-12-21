@@ -17,7 +17,7 @@ guard("Recepcionista")
 
 c.page_header("Pacientes", "Busque por documento o registre un paciente nuevo", "Recepción")
 
-tab_buscar, tab_registrar = st.tabs(["Buscar / consultar", "Registrar paciente"])
+tab_buscar, tab_registrar, tab_editar = st.tabs(["Buscar / consultar", "Registrar paciente", "Editar / eliminar"])
 
 # ---------------------------------------------------------------- Buscar
 with tab_buscar:
@@ -155,3 +155,103 @@ with tab_registrar:
                         st.error(str(exc))
                     except StopIteration:
                         st.error("No se encontró la referencia seleccionada (aseguradora/convenio).")
+
+with tab_editar:
+    pacientes = d._pacientes_detalle()
+    if not pacientes:
+        st.info("No hay pacientes para editar.")
+    else:
+        seleccion = st.selectbox(
+            "Paciente", pacientes,
+            format_func=lambda p: f"{p['nombre']} · {p['tipo_doc']} {p['documento']}",
+            key="paciente_editar",
+        )
+        st.caption(f"Categoría: {seleccion['categoria']}. La categoría no se cambia desde esta pantalla.")
+        with st.form("editar_paciente", border=False):
+            g1, g2, g3 = st.columns(3)
+            tipo_doc = g1.selectbox("Tipo de documento", ["CC", "CE", "TI", "PA", "RC"],
+                                    index=["CC", "CE", "TI", "PA", "RC"].index(seleccion["tipo_doc"]))
+            documento = g2.text_input("Número de documento", value=seleccion["documento"])
+            nacimiento = g3.date_input("Fecha de nacimiento", value=seleccion["nacimiento"], max_value=d.HOY)
+            nombre = st.text_input("Nombre completo", value=seleccion["nombre"])
+            g4, g5, g6 = st.columns(3)
+            genero_opciones = ["Femenino", "Masculino", "Otro"]
+            genero = g4.selectbox("Género", genero_opciones, index=genero_opciones.index(seleccion["genero"]))
+            correo = g5.text_input("Correo", value=seleccion["email"] or "")
+            municipio = g6.text_input("Municipio", value=seleccion["ciudad"] or "")
+            g7, g8 = st.columns(2)
+            via = g7.text_input("Vía / dirección", value=seleccion["via"])
+            barrio = g8.text_input("Barrio", value=seleccion["barrio"])
+            telefonos = st.text_input("Teléfonos (separados por coma)", value=", ".join(seleccion["telefonos"]))
+            codeudores = [p for p in pacientes if p["id"] != seleccion["id"]]
+            codeudor_opciones = [None] + codeudores
+            codeudor_default = next((i for i, p in enumerate(codeudor_opciones)
+                                     if p and p["id"] == seleccion["id_codeudor"]), 0)
+            codeudor = st.selectbox("Codeudor", codeudor_opciones,
+                                    format_func=lambda p: "Sin codeudor" if p is None else p["nombre"],
+                                    index=codeudor_default)
+
+            datos_categoria = {}
+            if seleccion["categoria"] == "Afiliado":
+                aseguradoras = d.aseguradoras()
+                aseg_opciones = [a for a in aseguradoras if a["activa"] or a["razon_social"] == seleccion["aseguradora"]]
+                aseg = st.selectbox("Aseguradora", aseg_opciones,
+                                    format_func=lambda a: a["razon_social"],
+                                    index=next(i for i, a in enumerate(aseg_opciones)
+                                               if a["razon_social"] == seleccion["aseguradora"]))
+                af1, af2, af3 = st.columns(3)
+                numero_afiliacion = af1.text_input("Número de afiliación", value=seleccion["afiliacion"] or "")
+                tipos_afiliacion = ["cotizante", "beneficiario"]
+                tipo_afiliacion = af2.selectbox("Tipo", tipos_afiliacion,
+                                                index=tipos_afiliacion.index(seleccion["tipo_afiliacion"]))
+                regimenes = ["contributivo", "subsidiado", "especial"]
+                regimen = af3.selectbox("Régimen", regimenes, index=regimenes.index(seleccion["regimen"]))
+                fecha_afiliacion = st.date_input("Fecha de afiliación", value=seleccion["fecha_afiliacion"] or d.HOY)
+                datos_categoria = dict(numero_afiliacion=numero_afiliacion, tipo_afiliacion=tipo_afiliacion,
+                                       regimen=regimen, fecha_afiliacion=fecha_afiliacion,
+                                       id_aseguradora=aseg["id"])
+            elif seleccion["categoria"] == "Particular":
+                requiere_anticipo = st.checkbox("Requiere anticipo", value=seleccion["requiere_anticipo"])
+                observaciones_pago = st.text_input("Observaciones de pago", value=seleccion["observaciones_pago"])
+                datos_categoria = dict(requiere_anticipo=requiere_anticipo,
+                                       observaciones_pago=observaciones_pago or None)
+            else:
+                convenios = d.convenios()
+                convenio_opciones = [x for x in convenios if x["vigente"] or x["empresa"] == seleccion["convenio"]]
+                convenio = st.selectbox("Convenio", convenio_opciones,
+                                        format_func=lambda x: x["empresa"],
+                                        index=next(i for i, x in enumerate(convenio_opciones)
+                                                   if x["empresa"] == seleccion["convenio"]))
+                empleado = st.text_input("Código de empleado", value=seleccion["codigo_empleado"] or "")
+                cargo_empresa = st.text_input("Cargo en la empresa", value=seleccion["cargo_empresa"] or "")
+                fecha_vinculacion = st.date_input("Fecha de vinculación", value=seleccion["fecha_vinculacion"] or d.HOY)
+                datos_categoria = dict(codigo_empleado=empleado, cargo_empresa=cargo_empresa or None,
+                                       fecha_vinculacion=fecha_vinculacion, id_convenio=convenio["id"])
+
+            if st.form_submit_button("Guardar cambios", type="primary", use_container_width=True):
+                existente = d.paciente_por_doc(documento)
+                if existente and existente["id"] != seleccion["id"] and existente["tipo_doc"] == tipo_doc:
+                    st.error("Ya existe otro paciente con ese documento.")
+                else:
+                    try:
+                        d.actualizar_paciente(
+                            seleccion["id"],
+                            dict(tipo_documento=tipo_doc, numero_documento=documento, nombre=nombre,
+                                 nacimiento=nacimiento, genero=genero, correo=correo, via=via, barrio=barrio,
+                                 municipio=municipio, id_codeudor=codeudor["id"] if codeudor else None),
+                            datos_categoria,
+                            [t.strip() for t in telefonos.split(",") if t.strip()],
+                        )
+                        st.success("Paciente actualizado.")
+                        st.rerun()
+                    except (ValueError, StopIteration) as exc:
+                        st.error(str(exc) or "No se encontró la referencia seleccionada.")
+
+        confirmar = st.checkbox("Confirmo que deseo eliminar este paciente", key="confirmar_eliminar_paciente")
+        if st.button("Eliminar paciente", disabled=not confirmar, key="eliminar_paciente"):
+            try:
+                d.eliminar_paciente(seleccion["id"])
+                st.success("Paciente eliminado.")
+                st.rerun()
+            except ValueError as exc:
+                st.error(str(exc))

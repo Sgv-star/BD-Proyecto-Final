@@ -69,3 +69,42 @@ with col_form, st.container(border=True):
                     st.success("Convenio guardado. El descuento se aplicará a los pacientes de esa empresa.")
                 except ValueError as exc:
                     st.error(str(exc))
+
+with st.container(border=True):
+    c.section("Editar o desactivar convenio")
+    convenios = d.convenios()
+    if convenios:
+        seleccionado = st.selectbox("Convenio", convenios,
+                                    format_func=lambda x: f"{x['empresa']} · #{x['id']}",
+                                    key="convenio_edit")
+        with st.form("editar_convenio", border=False):
+            razon_edit = st.text_input("Razón social", value=seleccionado["empresa"])
+            descuento_edit = st.number_input("Porcentaje de descuento", min_value=0, max_value=100,
+                                             value=seleccionado["descuento"])
+            beneficios_edit = st.text_area("Beneficios", value=seleccionado["beneficios"] or "")
+            f1, f2 = st.columns(2)
+            inicio_edit = f1.date_input("Fecha de inicio", value=seleccionado["inicio"], key="conv_inicio_edit")
+            fin_edit = f2.date_input("Fecha de fin", value=seleccionado["fin"], key="conv_fin_edit")
+            if st.form_submit_button("Guardar cambios"):
+                if fin_edit < inicio_edit:
+                    st.error("La fecha de fin no puede ser anterior a la de inicio.")
+                else:
+                    try:
+                        d.actualizar_convenio(
+                            seleccionado["id"], seleccionado["nit"], razon_edit,
+                            float(descuento_edit), beneficios_edit, inicio_edit, fin_edit,
+                            auth.actual()["id"],
+                        )
+                        st.success("Convenio actualizado.")
+                        st.rerun()
+                    except ValueError as exc:
+                        st.error(str(exc))
+        if seleccionado["estado"] == "activo" and st.button("Desactivar convenio", key="desactivar_convenio"):
+            try:
+                d.desactivar_convenio(seleccionado["id"])
+                st.success("Convenio desactivado; se conservan las asociaciones históricas.")
+                st.rerun()
+            except ValueError as exc:
+                st.error(str(exc))
+    else:
+        st.info("No hay convenios para editar.")

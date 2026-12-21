@@ -50,7 +50,7 @@ def tipos_consulta() -> list[dict]:
 
 
 def aseguradoras() -> list[dict]:
-    """{id, nit, razon_social, cobertura, telefono, activa}."""
+    """{id, nit, razon_social, cobertura, copago, telefonos, activa}."""
 
 
 def convenios() -> list[dict]:
@@ -66,7 +66,7 @@ def categorias_servicio() -> list[str]:
 
 
 def servicios() -> list[dict]:
-    """{id, nombre, categoria, tarifa, activo}."""
+    """{id, nombre, descripcion, categoria, tarifa, activo}."""
 
 
 # ---------------------------------------------------------------- Medicos
@@ -100,6 +100,38 @@ def paciente_por_doc(documento: str) -> dict | None:
     """Busca por documento exacto ignorando puntos y espacios."""
 
 
+def actualizar_paciente(id_paciente: int, generales: dict, categoria: dict,
+                        telefonos: list[str]) -> None:
+    """Actualiza datos generales, subtipo vigente y teléfonos del paciente."""
+
+
+def eliminar_paciente(id_paciente: int) -> None:
+    """Elimina solo pacientes sin atenciones médicas ni codeudores vinculados."""
+
+
+def actualizar_aseguradora(id_aseguradora: int, nit: str, razon_social: str,
+                           cobertura: float, copago: float, estado: str,
+                           telefonos: list[str]) -> int:
+    """Actualiza datos y teléfonos de una aseguradora."""
+
+
+def actualizar_especialidad(id_especialidad: int, nombre: str, descripcion: str, estado: str) -> int:
+    """Actualiza nombre, descripción y estado de especialidad."""
+
+
+def desactivar_especialidad(id_especialidad: int) -> int:
+    """Desactiva una especialidad conservando asociaciones históricas."""
+
+
+def actualizar_servicio(id_servicio: int, nombre: str, descripcion: str,
+                        tarifa: float, categoria_nombre: str) -> int:
+    """Actualiza datos de un servicio adicional."""
+
+
+def desactivar_servicio(id_servicio: int) -> int:
+    """Desactiva un servicio conservando sus cargos históricos."""
+
+
 # ---------------------------------------------------------------- Convenios y costos
 def convenio(empresa: str) -> dict | None:
     """Convenio por razon social de la empresa."""
@@ -119,6 +151,16 @@ def calcular_costo(p: dict, tipo: str) -> dict:
     Convenio vigente: descuento del porcentaje. Convenio vencido: sin descuento.
     Afiliado: paga el copago de su aseguradora. Particular: valor total.
     """
+
+
+def actualizar_convenio(id_convenio: int, nit_empresa: str, razon_social_empresa: str,
+                        porcentaje_descuento: float, beneficios: str,
+                        fecha_inicio, fecha_fin, id_administrativo: int) -> int:
+    """Actualiza razón social y condiciones del convenio."""
+
+
+def desactivar_convenio(id_convenio: int) -> int:
+    """Desactiva el convenio y conserva sus asociaciones."""
 
 
 # ---------------------------------------------------------------- Atenciones
@@ -176,7 +218,17 @@ def registrar_deuda(numero_factura: int, saldo_pendiente: float, fecha_vencimien
 # ---------------------------------------------------------------- Personal
 def personal() -> list[dict]:
     """{id, documento, nombre, tipo, cargo, ingreso, supervisor, nivel,
-    especialidades}."""
+    especialidades, tipo_doc, numero_documento, correo, supervisor_id,
+    estado_laboral, consultorio, registro_medico, telefonos}."""
+
+
+def actualizar_personal(id_personal: int, generales: dict, subtipo: dict,
+                        telefonos: list[str], especialidades: list[int] | None = None) -> int:
+    """Actualiza personal, su subtipo, teléfonos y especialidades."""
+
+
+def cambiar_estado_personal(id_personal: int, estado: str) -> int:
+    """Cambia el estado laboral sin borrar el historial del empleado."""
 
 
 # ---------------------------------------------------------------- Direccion

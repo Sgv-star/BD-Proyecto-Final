@@ -46,6 +46,29 @@ with tab_esp:
                         st.error(str(exc))
         c.note("Una especialidad con médicos asociados solo puede desactivarse, no eliminarse.")
 
+    especialidades = d.especialidades()
+    if especialidades:
+        st.write("")
+        esp_edit = st.selectbox("Especialidad para editar", especialidades,
+                                format_func=lambda e: e["nombre"], key="esp_edit")
+        with st.form("editar_especialidad", border=False):
+            nombre_edit = st.text_input("Nombre", value=esp_edit["nombre"])
+            desc_edit = st.text_area("Descripción", value=esp_edit["descripcion"])
+            estado_edit = st.selectbox("Estado", ["activo", "inactivo"],
+                                       index=0 if esp_edit["activa"] else 1)
+            if st.form_submit_button("Guardar cambios"):
+                duplicada = any(e["id"] != esp_edit["id"] and e["nombre"].lower() == nombre_edit.strip().lower()
+                                for e in d.especialidades())
+                if duplicada:
+                    st.error("Ya existe una especialidad con ese nombre.")
+                else:
+                    try:
+                        d.actualizar_especialidad(esp_edit["id"], nombre_edit, desc_edit, estado_edit)
+                        st.success("Especialidad actualizada.")
+                        st.rerun()
+                    except ValueError as exc:
+                        st.error(str(exc))
+
 with tab_aseg:
     with st.container(border=True):
         c.section("Aseguradoras", "NIT único")
@@ -80,6 +103,39 @@ with tab_aseg:
                         st.success("Aseguradora agregada.")
                     except ValueError as exc:
                         st.error(str(exc))
+
+        aseguradoras = d.aseguradoras()
+        if aseguradoras:
+            aseg_edit = st.selectbox("Aseguradora para editar", aseguradoras,
+                                     format_func=lambda a: a["razon_social"], key="aseg_edit")
+            with st.form("editar_aseguradora", border=False):
+                a1, a2 = st.columns(2)
+                nit_edit = a1.text_input("NIT", value=aseg_edit["nit"])
+                razon_edit = a2.text_input("Razón social", value=aseg_edit["razon_social"])
+                a3, a4 = st.columns(2)
+                cobertura_edit = a3.number_input("Cobertura %", min_value=0, max_value=100,
+                                                 value=aseg_edit["cobertura"])
+                copago_edit = a4.number_input("Copago", min_value=0, value=aseg_edit["copago"], step=1000)
+                tel_edit = st.text_input("Teléfonos (separados por coma)",
+                                         value=", ".join(aseg_edit["telefonos"]))
+                estado_edit = st.selectbox("Estado", ["activo", "inactivo"],
+                                           index=0 if aseg_edit["activa"] else 1)
+                if st.form_submit_button("Guardar cambios"):
+                    duplicada = any(a["id"] != aseg_edit["id"] and a["nit"] == nit_edit.strip()
+                                    for a in d.aseguradoras())
+                    if duplicada:
+                        st.error("Ya existe una aseguradora con ese NIT.")
+                    else:
+                        try:
+                            d.actualizar_aseguradora(
+                                aseg_edit["id"], nit_edit, razon_edit, float(cobertura_edit),
+                                float(copago_edit), estado_edit,
+                                [t.strip() for t in tel_edit.split(",") if t.strip()],
+                            )
+                            st.success("Aseguradora actualizada.")
+                            st.rerun()
+                        except ValueError as exc:
+                            st.error(str(exc))
 
 with tab_medios:
     with st.container(border=True):

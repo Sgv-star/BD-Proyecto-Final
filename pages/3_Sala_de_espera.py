@@ -110,7 +110,7 @@ with col_turno, st.container(border=True):
                 horarios_ahora = [
                     h for h in d.horarios()
                     if h.get("activo")
-                       and str(h.get("dia", "")).lower() == dia
+                       and h.get("dia_db", str(h.get("dia", "")).lower()) == dia
                        and h["desde"] <= hora_actual < h["hasta"]
                        and h["medico_id"] not in ocupados
                 ]

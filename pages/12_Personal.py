@@ -21,7 +21,7 @@ def antiguedad(fecha) -> str:
     return f"{max(años, 0)} años"
 
 
-tab_lista, tab_nuevo = st.tabs(["Directorio", "Registrar empleado"])
+tab_lista, tab_nuevo, tab_editar = st.tabs(["Directorio", "Registrar empleado", "Editar / retirar"])
 
 with tab_lista:
     with st.container(border=True):
@@ -109,3 +109,85 @@ with tab_nuevo:
                         st.success("Empleado registrado. La antigüedad se calcula desde la fecha de ingreso.")
                     except ValueError as exc:
                         st.error(str(exc))
+
+with tab_editar:
+    personas = d.personal()
+    if not personas:
+        st.info("No hay empleados para editar.")
+    else:
+        seleccionado = st.selectbox("Empleado", personas,
+                                    format_func=lambda p: f"{p['nombre']} · {p['documento']}",
+                                    key="empleado_editar")
+        supervisores = [p for p in personas if p["id"] != seleccionado["id"]]
+        supervisor_opciones = [None] + supervisores
+        supervisor_idx = next((i for i, p in enumerate(supervisor_opciones)
+                               if p and p["id"] == seleccionado["supervisor_id"]), 0)
+        with st.form("editar_empleado", border=False):
+            g = st.columns(2)
+            tipos_doc = ["CC", "CE", "PA"]
+            tipo_doc = g[0].selectbox("Tipo de documento", tipos_doc,
+                                      index=tipos_doc.index(seleccionado["tipo_doc"]))
+            documento = g[1].text_input("Número de documento", value=seleccionado["numero_documento"])
+            nombre = st.text_input("Nombre completo", value=seleccionado["nombre"])
+            g2 = st.columns(2)
+            correo = g2[0].text_input("Correo", value=seleccionado["correo"])
+            ingreso = g2[1].date_input("Fecha de ingreso", value=seleccionado["ingreso"])
+            supervisor = st.selectbox(
+                "Supervisor", supervisor_opciones,
+                format_func=lambda p: "Sin supervisor" if p is None else p["nombre"],
+                index=supervisor_idx,
+            )
+            telefonos = st.text_input("Teléfonos (separados por coma)",
+                                      value=", ".join(seleccionado["telefonos"]))
+            if seleccionado["tipo"] == "Médico":
+                registro = st.text_input("Registro médico", value=seleccionado["registro_medico"])
+                consultorio = st.text_input("Consultorio", value=seleccionado["consultorio"])
+                mapa_especialidades = {e["nombre"]: e["id"] for e in d.especialidades()}
+                actuales = [x.strip() for x in seleccionado["especialidades"].split(",") if x.strip()]
+                esp_sel = st.multiselect("Especialidades", list(mapa_especialidades), default=actuales)
+                subtipo = {"registro_medico": registro, "consultorio": consultorio}
+                esp_ids = [mapa_especialidades[x] for x in esp_sel]
+            else:
+                nivel_map = {"Recepcionista": "recepcionista", "Administrador": "administrador", "Dirección": "direccion"}
+                roles = list(nivel_map)
+                rol_actual = seleccionado["nivel"] if seleccionado["nivel"] in roles else roles[0]
+                cargo = st.text_input("Cargo", value=seleccionado["cargo"])
+                rol = st.selectbox("Rol", roles, index=roles.index(rol_actual))
+                subtipo = {"cargo": cargo, "nivel_acceso": nivel_map[rol]}
+                esp_ids = []
+
+            if st.form_submit_button("Guardar cambios", type="primary", use_container_width=True):
+                duplicado = any(
+                    p["id"] != seleccionado["id"] and p["tipo_doc"] == tipo_doc
+                    and p["numero_documento"] == documento.strip()
+                    for p in d.personal()
+                )
+                if duplicado:
+                    st.error("Ya existe un empleado con ese documento.")
+                else:
+                    try:
+                        d.actualizar_personal(
+                            seleccionado["id"],
+                            {"tipo_documento": tipo_doc, "numero_documento": documento, "nombre": nombre,
+                             "correo": correo, "fecha_ingreso": ingreso,
+                             "id_supervisor": supervisor["id"] if supervisor else None},
+                            subtipo,
+                            [t.strip() for t in telefonos.split(",") if t.strip()],
+                            esp_ids,
+                        )
+                        st.success("Empleado actualizado.")
+                        st.rerun()
+                    except ValueError as exc:
+                        st.error(str(exc))
+
+        with st.form("estado_empleado", border=False):
+            estados = ["activo", "inactivo", "retirado"]
+            estado = st.selectbox("Estado laboral", estados,
+                                  index=estados.index(seleccionado["estado_laboral"]))
+            if st.form_submit_button("Guardar estado"):
+                try:
+                    d.cambiar_estado_personal(seleccionado["id"], estado)
+                    st.success("Estado laboral actualizado.")
+                    st.rerun()
+                except ValueError as exc:
+                    st.error(str(exc))
